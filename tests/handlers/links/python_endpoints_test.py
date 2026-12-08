@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from urllib.parse import urljoin
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.http import PaginationLinkData
 
 from ook.config import config

@@ -1,6 +1,6 @@
-"""A fake httpcore network backend recording the sockets it opens.
+"""A fake httpcore2 network backend recording the sockets it opens.
 
-`ook.services.guardedhttp` pins connections below httpx, at the socket
+`ook.services.guardedhttp` pins connections below httpx2, at the socket
 layer, so respx (which patches the connection pool, above the network
 backend) cannot see where a request actually connects. Tests that need to
 assert on the socket target build the guarded client with
@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpcore
+import httpcore2
 
 __all__ = [
     "FakeConnection",
@@ -105,7 +105,7 @@ def _respond_ok(connection: FakeConnection, request: FakeRequest) -> bytes:
     return raw_response(200)
 
 
-class _FakeStream(httpcore.AsyncNetworkStream):
+class _FakeStream(httpcore2.AsyncNetworkStream):
     """A network stream answering each request through a responder."""
 
     def __init__(
@@ -137,7 +137,7 @@ class _FakeStream(httpcore.AsyncNetworkStream):
         ssl_context: ssl.SSLContext,
         server_hostname: str | None = None,
         timeout: float | None = None,
-    ) -> httpcore.AsyncNetworkStream:
+    ) -> httpcore2.AsyncNetworkStream:
         self._connection.server_hostname = server_hostname
         return self
 
@@ -145,7 +145,7 @@ class _FakeStream(httpcore.AsyncNetworkStream):
         return None
 
 
-class FakeNetworkBackend(httpcore.AsyncNetworkBackend):
+class FakeNetworkBackend(httpcore2.AsyncNetworkBackend):
     """A network backend that records sockets instead of opening them.
 
     Parameters
@@ -167,8 +167,8 @@ class FakeNetworkBackend(httpcore.AsyncNetworkBackend):
         port: int,
         timeout: float | None = None,
         local_address: str | None = None,
-        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
-    ) -> httpcore.AsyncNetworkStream:
+        socket_options: Iterable[httpcore2.SOCKET_OPTION] | None = None,
+    ) -> httpcore2.AsyncNetworkStream:
         connection = FakeConnection(host=host, port=port)
         self.connections.append(connection)
         return _FakeStream(connection, self._responder)
@@ -177,8 +177,8 @@ class FakeNetworkBackend(httpcore.AsyncNetworkBackend):
         self,
         path: str,
         timeout: float | None = None,
-        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
-    ) -> httpcore.AsyncNetworkStream:
+        socket_options: Iterable[httpcore2.SOCKET_OPTION] | None = None,
+    ) -> httpcore2.AsyncNetworkStream:
         raise NotImplementedError
 
     async def sleep(self, seconds: float) -> None:

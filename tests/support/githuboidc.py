@@ -154,7 +154,7 @@ class JwksMock:
 
     Parameters
     ----------
-    respx_mock
+    httpx2_mock
         The router to register the JWKS route on.
     keys
         The signing keys the document publishes.
@@ -162,13 +162,13 @@ class JwksMock:
 
     def __init__(
         self,
-        respx_mock: respx.Router,
+        httpx2_mock: respx.Router,
         keys: Sequence[GitHubOidcSigningKey],
     ) -> None:
         self.keys = list(keys)
         self.status_code = 200
         self.body: Any | None = None
-        self.route = respx_mock.get(GITHUB_OIDC_JWKS_URL).mock(
+        self.route = httpx2_mock.get(GITHUB_OIDC_JWKS_URL).mock(
             side_effect=self._respond
         )
 

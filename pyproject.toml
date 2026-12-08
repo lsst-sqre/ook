@@ -25,7 +25,7 @@ dependencies = [
     "uvicorn[standard]",
     "pydantic >= 2.0.0",
     "pydantic_settings",
-    "safir[db,kafka]>=15.2.0",
+    "safir[db,kafka]>=16.0.0",
     "alembic[tz]",
     "faststream[kafka]>=0.7.3,<0.8",
     "faststream-fastapi>=1.2.1,<2",
@@ -45,8 +45,8 @@ dependencies = [
     "base32-lib>=1.0.2",
     "pycountry>=24.6.1",
     "google-i18n-address>=3.1.0",
-    "httpcore>=1.0,<2", # network backend for the SSRF-guarded HTTP client
-    "httpx>=0.28.1,<0.29", # GuardedTransport rebuilds AsyncHTTPTransport's state
+    "httpcore2>=2.18.1,<3", # network backend for the SSRF-guarded HTTP client
+    "httpx2>=2.18.1,<3", # GuardedTransport rebuilds AsyncHTTPTransport's state
 ]
 dynamic = ["version"]
 
@@ -65,11 +65,12 @@ build-backend = "setuptools.build_meta"
 dev = [
     "asgi-lifespan",
     "coverage[toml]",
-    "httpx",
+    "httpx", # respx mocks still return httpx.Response
     "pydantic",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
+    "pytest-httpx2",
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.8.0",
     "respx",
@@ -148,6 +149,9 @@ timeout_method = "thread"
 # with complex data structures rather than only the assert message) in files
 # listed in python_files.
 python_files = ["tests/*.py", "tests/*/*.py"]
+markers = [
+    "httpx2: implemented by pytest-httpx2 but not registered correctly",
+]
 
 [tool.mypy]
 disallow_untyped_defs = true

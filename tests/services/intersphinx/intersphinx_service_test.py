@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 import respx
@@ -167,10 +168,10 @@ async def _assert_not_stored(factory: Factory, url: str) -> None:
 @pytest.mark.asyncio
 async def test_cold_miss_fetches_and_stores(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold miss fetches the origin, stores it, and returns the record."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -193,7 +194,7 @@ async def test_cold_miss_fetches_and_stores(
     assert inventory.date_fetched is not None
     assert inventory.last_fetch_status is InventoryFetchStatus.success
     assert inventory.last_fetch_error is None
-    assert respx_mock.calls.call_count == 1
+    assert httpx2_mock.calls.call_count == 1
 
     # The fetched inventory is persisted keyed by its URL.
     stored = await _get_stored(factory)
@@ -203,10 +204,10 @@ async def test_cold_miss_fetches_and_stores(
 @pytest.mark.asyncio
 async def test_cold_miss_logs_origin_url(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The cold-miss fetch emits a structured log carrying the origin URL."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     with structlog.testing.capture_logs() as captured:
@@ -220,10 +221,10 @@ async def test_cold_miss_logs_origin_url(
 @pytest.mark.asyncio
 async def test_cache_hit_serves_without_refetch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A second request serves the cached copy without a second fetch."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     async with factory.db_session.begin():
@@ -242,10 +243,10 @@ async def test_cache_hit_serves_without_refetch(
 @pytest.mark.asyncio
 async def test_cache_hit_within_ttl_logs_hit(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A hit within the TTL is served from cache and logged as a hit."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     async with factory.db_session.begin():
@@ -271,15 +272,15 @@ async def test_cache_hit_within_ttl_logs_hit(
 @pytest.mark.asyncio
 async def test_expired_inventory_served_stale_without_upstream(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An inventory past the TTL is served stale from cache with no upstream
     request, even when the origin is down.
     """
     # The origin is "down": any request raises. The request path must never
     # call it.
-    route = respx_mock.get(INVENTORY_URL).mock(
-        side_effect=httpx.ConnectError("origin down")
+    route = httpx2_mock.get(INVENTORY_URL).mock(
+        side_effect=httpx2.ConnectError("origin down")
     )
     stale_fetched = datetime.now(tz=UTC) - timedelta(hours=2)
     async with factory.db_session.begin():
@@ -318,11 +319,11 @@ async def test_expired_inventory_served_stale_without_upstream(
 @pytest.mark.asyncio
 async def test_http_url_rejected_before_fetch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A non-HTTPS URL is rejected by the guard and never fetched."""
     http_url = "http://docs.example.com/en/latest/objects.inv"
-    route = respx_mock.get(http_url).mock(
+    route = httpx2_mock.get(http_url).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -341,12 +342,12 @@ async def test_http_url_rejected_before_fetch(
 @pytest.mark.asyncio
 async def test_private_host_rejected_before_fetch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A host resolving to a private range is rejected and never fetched."""
     private_url = "https://internal.example.com/en/latest/objects.inv"
-    route = respx_mock.get(private_url).mock(
+    route = httpx2_mock.get(private_url).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -370,7 +371,7 @@ async def test_private_host_rejected_before_fetch(
 @pytest.mark.asyncio
 async def test_ip_literal_link_local_rejected_before_fetch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An IP-literal link-local host (cloud metadata) is rejected and never
     fetched.
@@ -380,7 +381,7 @@ async def test_ip_literal_link_local_rejected_before_fetch(
     branch — which bypasses resolution entirely — is doing the work.
     """
     metadata_url = "https://169.254.169.254/objects.inv"
-    route = respx_mock.get(metadata_url).mock(
+    route = httpx2_mock.get(metadata_url).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -397,7 +398,7 @@ async def test_ip_literal_link_local_rejected_before_fetch(
 @pytest.mark.asyncio
 async def test_ipv4_mapped_ipv6_literal_rejected_before_fetch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An IPv4-mapped IPv6 literal wrapping a link-local address is rejected.
 
@@ -405,7 +406,7 @@ async def test_ipv4_mapped_ipv6_literal_rejected_before_fetch(
     IPv4 address, not the IPv6 wrapper, is what must be classified.
     """
     mapped_url = "https://[::ffff:169.254.169.254]/objects.inv"
-    route = respx_mock.get(mapped_url).mock(
+    route = httpx2_mock.get(mapped_url).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -428,7 +429,7 @@ async def test_unparseable_url_rejected_before_resolution(
 
     The stdlib's own URL split accepts this URL's bogus port, so a guard
     parsing with it resolved the host — every repeat paying for the lookup
-    again — only for httpx to then refuse to request the URL at all.
+    again — only for httpx2 to then refuse to request the URL at all.
     """
     resolved: list[str] = []
 
@@ -453,14 +454,14 @@ async def test_unparseable_url_rejected_before_resolution(
     [
         Response(404, content=b"not found"),
         Response(500, content=b"boom"),
-        httpx.TimeoutException("timed out"),
+        httpx2.TimeoutException("timed out"),
     ],
 )
 @pytest.mark.asyncio
 async def test_cold_miss_upstream_failure_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
-    failure: Response | httpx.TimeoutException,
+    httpx2_mock: respx.Router,
+    failure: Response | httpx2.TimeoutException,
 ) -> None:
     """A cold-miss upstream 4xx/5xx/timeout raises and is negatively cached.
 
@@ -469,9 +470,9 @@ async def test_cold_miss_upstream_failure_negatively_cached(
     negative-cache entry.
     """
     if isinstance(failure, Response):
-        route = respx_mock.get(INVENTORY_URL).mock(return_value=failure)
+        route = httpx2_mock.get(INVENTORY_URL).mock(return_value=failure)
     else:
-        route = respx_mock.get(INVENTORY_URL).mock(side_effect=failure)
+        route = httpx2_mock.get(INVENTORY_URL).mock(side_effect=failure)
 
     # No ``begin()`` wrapper: the negative-cache row the service flushes
     # must remain visible to the second request rather than being rolled
@@ -492,7 +493,7 @@ async def test_cold_miss_upstream_failure_negatively_cached(
 @pytest.mark.asyncio
 async def test_cold_miss_oversized_body_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold-miss body exceeding the size cap raises and is negatively cached.
 
@@ -506,7 +507,7 @@ async def test_cold_miss_oversized_body_negatively_cached(
         for _ in range(4):
             yield b"x" * 64  # 256 bytes total, well over the 64-byte cap
 
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=oversized_body())
     )
 
@@ -528,7 +529,7 @@ async def test_cold_miss_oversized_body_negatively_cached(
 @pytest.mark.asyncio
 async def test_cold_miss_content_length_over_cap_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An upfront ``Content-Length`` over the cap aborts without the body.
 
@@ -536,7 +537,7 @@ async def test_cold_miss_content_length_over_cap_negatively_cached(
     the cap), so a negative-cache failure proves the abort came from the
     upfront length check rather than from streaming the body.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             headers={"Content-Length": "1000000"},
@@ -556,7 +557,7 @@ async def test_cold_miss_content_length_over_cap_negatively_cached(
 @pytest.mark.asyncio
 async def test_cold_miss_empty_body_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A terminal ``200`` carrying no bytes is an upstream failure.
 
@@ -566,7 +567,7 @@ async def test_cold_miss_empty_body_negatively_cached(
     cold miss, no negative-cache expiry, and no failure upsert could
     displace, because every one of those reads the row as content-bearing.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=b"")
     )
 
@@ -584,7 +585,7 @@ async def test_cold_miss_empty_body_negatively_cached(
 @pytest.mark.asyncio
 async def test_cold_miss_no_content_status_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A ``204 No Content`` terminal is an upstream failure, not a hit.
 
@@ -592,7 +593,7 @@ async def test_cold_miss_no_content_status_negatively_cached(
     branch as a success status with an empty body — the same unservable
     content-less ``success`` row an empty ``200`` would leave behind.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(204))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(204))
 
     # No ``begin()`` wrapper so the negative-cache row stays visible,
     # mirroring how the handler commits the failure path.
@@ -608,7 +609,7 @@ async def test_cold_miss_no_content_status_negatively_cached(
 @pytest.mark.asyncio
 async def test_cold_miss_304_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A ``304`` answering a cold miss is an upstream failure, not a hit.
 
@@ -625,7 +626,7 @@ async def test_cold_miss_304_negatively_cached(
     consider, so a terminal check that read an empty mapping as conditional
     would pass every one of those tests.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     # No ``begin()`` wrapper so the negative-cache row stays visible,
     # mirroring how the handler commits the failure path.
@@ -641,10 +642,10 @@ async def test_cold_miss_304_negatively_cached(
 @pytest.mark.asyncio
 async def test_negative_cache_expiry_refetches(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A request after the negative TTL expires re-fetches the origin."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     # Seed an expired negative-cache row: a failure fetched long ago.
@@ -679,10 +680,10 @@ async def test_negative_cache_expiry_refetches(
 @pytest.mark.asyncio
 async def test_cold_miss_failure_logs_origin_url(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The cold-miss failure emits a structured log with the origin URL."""
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(500))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(500))
 
     service = factory.create_intersphinx_cache_service()
     with structlog.testing.capture_logs() as captured:
@@ -699,10 +700,10 @@ async def test_cold_miss_failure_logs_origin_url(
 @pytest.mark.asyncio
 async def test_negative_cache_hit_logs(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A negative-cache serve emits a structured log with the origin URL."""
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(500))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(500))
 
     service = factory.create_intersphinx_cache_service()
     with pytest.raises(UpstreamInventoryError):
@@ -722,11 +723,11 @@ async def test_negative_cache_hit_logs(
 @pytest.mark.asyncio
 async def test_guard_rejection_logs_origin_url(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A guard rejection emits a structured log carrying the origin URL."""
     http_url = "http://docs.example.com/en/latest/objects.inv"
-    respx_mock.get(http_url).mock(
+    httpx2_mock.get(http_url).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -742,7 +743,7 @@ async def test_guard_rejection_logs_origin_url(
 @pytest.mark.asyncio
 async def test_cold_miss_follows_cross_host_redirect_chain(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold miss behind a three-hop cross-host 302 chain resolves.
 
@@ -753,16 +754,16 @@ async def test_cold_miss_follows_cross_host_redirect_chain(
     hop_1 = "https://www.example.com/docs/latest/objects.inv"
     hop_2 = "https://docs.example.com/21/objects.inv"
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop_1})
     )
-    respx_mock.get(hop_1).mock(
+    httpx2_mock.get(hop_1).mock(
         return_value=Response(302, headers={"Location": hop_2})
     )
-    respx_mock.get(hop_2).mock(
+    httpx2_mock.get(hop_2).mock(
         return_value=Response(302, headers={"Location": terminal})
     )
-    terminal_route = respx_mock.get(terminal).mock(
+    terminal_route = httpx2_mock.get(terminal).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -787,7 +788,7 @@ async def test_cold_miss_follows_cross_host_redirect_chain(
 @pytest.mark.asyncio
 async def test_cold_miss_stores_temporary_redirect_chain(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An all-302 chain records its terminal URL as a temporary redirect.
 
@@ -796,13 +797,13 @@ async def test_cold_miss_stores_temporary_redirect_chain(
     """
     hop_1 = "https://www.example.com/docs/latest/objects.inv"
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop_1})
     )
-    respx_mock.get(hop_1).mock(
+    httpx2_mock.get(hop_1).mock(
         return_value=Response(302, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -818,7 +819,7 @@ async def test_cold_miss_stores_temporary_redirect_chain(
 @pytest.mark.asyncio
 async def test_cold_miss_stores_permanent_redirect_chain(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain of only 301 and 308 hops is recorded as permanent.
 
@@ -827,13 +828,13 @@ async def test_cold_miss_stores_permanent_redirect_chain(
     """
     hop_1 = "https://www.example.com/docs/latest/objects.inv"
     terminal = "https://www.example.com/docs/validation/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": hop_1})
     )
-    respx_mock.get(hop_1).mock(
+    httpx2_mock.get(hop_1).mock(
         return_value=Response(308, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -849,14 +850,14 @@ async def test_cold_miss_stores_permanent_redirect_chain(
 @pytest.mark.asyncio
 async def test_cold_miss_without_redirect_leaves_resolved_columns_null(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain-free fetch records no resolved URL and no permanence.
 
     Null, not the requested URL, so a reader can tell "did not redirect"
     from "redirected somewhere".
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -875,7 +876,7 @@ async def test_cold_miss_without_redirect_leaves_resolved_columns_null(
 @pytest.mark.asyncio
 async def test_location_fragment_stripped_from_resolved_url(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A fragment on the final ``Location`` never reaches ``resolved_url``.
 
@@ -886,10 +887,10 @@ async def test_location_fragment_stripped_from_resolved_url(
     configure a URL that names nothing.
     """
     terminal = "https://www.example.com/docs/validation/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": f"{terminal}#moved"})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -906,7 +907,7 @@ async def test_location_fragment_stripped_from_resolved_url(
 @pytest.mark.asyncio
 async def test_relative_location_joins_against_current_hop(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A relative ``Location`` resolves against the hop that sent it.
 
@@ -918,16 +919,16 @@ async def test_relative_location_joins_against_current_hop(
     hop_1 = "https://www.example.com/docs/latest/objects.inv"
     terminal = "https://www.example.com/docs/21/objects.inv"
     wrong = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop_1})
     )
-    respx_mock.get(hop_1).mock(
+    httpx2_mock.get(hop_1).mock(
         return_value=Response(302, headers={"Location": "../21/objects.inv"})
     )
-    terminal_route = respx_mock.get(terminal).mock(
+    terminal_route = httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
-    wrong_route = respx_mock.get(wrong).mock(
+    wrong_route = httpx2_mock.get(wrong).mock(
         return_value=Response(200, content=b"wrong host")
     )
 
@@ -943,7 +944,7 @@ async def test_relative_location_joins_against_current_hop(
 @pytest.mark.asyncio
 async def test_repeated_location_headers_follow_the_first(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A hop carrying two ``Location`` headers follows the first value.
 
@@ -956,16 +957,16 @@ async def test_repeated_location_headers_follow_the_first(
     """
     first = "https://www.example.com/docs/latest/objects.inv"
     second = "https://other.example.com/docs/latest/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             301,
             headers=[("Location", first), ("Location", second)],
         )
     )
-    first_route = respx_mock.get(first).mock(
+    first_route = httpx2_mock.get(first).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
-    second_route = respx_mock.get(second).mock(
+    second_route = httpx2_mock.get(second).mock(
         return_value=Response(200, content=b"the other target")
     )
 
@@ -982,7 +983,7 @@ async def test_repeated_location_headers_follow_the_first(
 @pytest.mark.asyncio
 async def test_redirect_hop_to_private_address_rejected(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A redirect to a private address is rejected as an upstream failure.
@@ -993,10 +994,10 @@ async def test_redirect_hop_to_private_address_rejected(
     rejection of the originally requested URL, which is a 400.
     """
     internal = "https://internal.example.com/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": internal})
     )
-    internal_route = respx_mock.get(internal).mock(
+    internal_route = httpx2_mock.get(internal).mock(
         return_value=Response(200, content=b"internal secrets")
     )
 
@@ -1024,7 +1025,7 @@ async def test_redirect_hop_to_private_address_rejected(
 @pytest.mark.asyncio
 async def test_rejected_redirect_hop_detail_omits_resolution(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A rejected hop's served detail names no host and no address.
@@ -1035,10 +1036,10 @@ async def test_rejected_redirect_hop_detail_omits_resolution(
     view into a client-visible oracle.
     """
     internal = "https://internal.example.com/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": internal})
     )
-    respx_mock.get(internal).mock(
+    httpx2_mock.get(internal).mock(
         return_value=Response(200, content=b"internal secrets")
     )
 
@@ -1067,7 +1068,7 @@ async def test_rejected_redirect_hop_detail_omits_resolution(
 @pytest.mark.asyncio
 async def test_rejected_redirect_hop_logs_the_specific_reason(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The rejection an operator needs is logged, not served.
@@ -1077,10 +1078,10 @@ async def test_rejected_redirect_hop_logs_the_specific_reason(
     and the hop that was refused with the guard's specific reason.
     """
     internal = "https://internal.example.com/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": internal})
     )
-    respx_mock.get(internal).mock(
+    httpx2_mock.get(internal).mock(
         return_value=Response(200, content=b"internal secrets")
     )
 
@@ -1109,22 +1110,22 @@ async def test_rejected_redirect_hop_logs_the_specific_reason(
 @pytest.mark.asyncio
 async def test_redirect_hop_dns_failure_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A redirect hop whose host fails to resolve is an upstream failure.
 
-    ``socket.gaierror`` is not an ``httpx.HTTPError``, so an unconverted
+    ``socket.gaierror`` is not an ``httpx2.HTTPError``, so an unconverted
     resolution failure would escape the cold-miss path's handler as a 500
     with no negative-cache row, leaving the origin chain to be re-walked on
     every request. It must land in the same 502-and-negatively-cache
     treatment as any other hop the guard refuses.
     """
     retired = "https://retired.example.com/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": retired})
     )
-    retired_route = respx_mock.get(retired).mock(
+    retired_route = httpx2_mock.get(retired).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1152,17 +1153,17 @@ async def test_redirect_hop_dns_failure_negatively_cached(
 @pytest.mark.asyncio
 async def test_malformed_redirect_location_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A ``Location`` that is not a parseable URL is an upstream failure.
 
-    httpx builds a redirect request for any 3xx carrying a ``Location``
+    httpx2 builds a redirect request for any 3xx carrying a ``Location``
     even with ``follow_redirects=False``, so a non-numeric port is reported
-    as an ``httpx.RemoteProtocolError`` from the request itself rather than
+    as an ``httpx2.RemoteProtocolError`` from the request itself rather than
     reaching this service's own join. Either way it must be a negatively
     cached 502, never an unhandled exception.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             302, headers={"Location": "https://docs.example.com:notaport/x"}
         )
@@ -1180,20 +1181,20 @@ async def test_malformed_redirect_location_negatively_cached(
 @pytest.mark.asyncio
 async def test_overlong_redirect_location_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
-    """A ``Location`` httpx itself cannot join is a negatively cached 502.
+    """A ``Location`` httpx2 itself cannot join is a negatively cached 502.
 
-    httpx builds a redirect request for every 3xx carrying a ``Location``
+    httpx2 builds a redirect request for every 3xx carrying a ``Location``
     even under ``follow_redirects=False``, and its join of a relative target
     that only overflows the URL length limit once joined raises
-    ``httpx.InvalidURL`` from inside ``client.stream()`` — before any
+    ``httpx2.InvalidURL`` from inside ``client.stream()`` — before any
     response is returned, so this service's own join never sees it.
-    ``httpx.InvalidURL`` is not an ``httpx.HTTPError``, so an unconverted
+    ``httpx2.InvalidURL`` is not an ``httpx2.HTTPError``, so an unconverted
     one escapes the cold-miss handler as an unhandled 500 that caches
     nothing and re-walks the chain on every repeat.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": "/" + "a" * 65530})
     )
 
@@ -1209,14 +1210,14 @@ async def test_overlong_redirect_location_negatively_cached(
 def test_join_redirect_url_rejects_unparseable_location() -> None:
     """The redirect join converts an unparseable target to an upstream error.
 
-    A ``Location`` httpx itself refuses never reaches this join, so this is
-    the backstop for the residue httpx does accept — a relative target that
-    only overflows the URL length limit once joined, say — and for httpx
-    ever moving that validation. ``httpx.InvalidURL`` is not an
-    ``httpx.HTTPError``, so without the conversion such a target would
+    A ``Location`` httpx2 itself refuses never reaches this join, so this is
+    the backstop for the residue httpx2 does accept — a relative target that
+    only overflows the URL length limit once joined, say — and for httpx2
+    ever moving that validation. ``httpx2.InvalidURL`` is not an
+    ``httpx2.HTTPError``, so without the conversion such a target would
     escape both fetch paths' handlers.
     """
-    with pytest.raises(httpx.HTTPError, match="malformed URL"):
+    with pytest.raises(httpx2.HTTPError, match="malformed URL"):
         intersphinx_service._join_redirect_url(
             INVENTORY_URL, "https://docs.example.com:notaport/x"
         )
@@ -1225,7 +1226,7 @@ def test_join_redirect_url_rejects_unparseable_location() -> None:
 @pytest.mark.asyncio
 async def test_requested_url_dns_failure_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A requested URL whose host will not resolve is an upstream failure.
@@ -1236,7 +1237,7 @@ async def test_requested_url_dns_failure_negatively_cached(
     failure gets rather than the 400 a URL the client can fix gets, and it
     is negatively cached like every other upstream failure.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1259,16 +1260,16 @@ async def test_requested_url_dns_failure_negatively_cached(
 @pytest.mark.asyncio
 async def test_requested_url_dns_failure_served_from_negative_cache(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A repeat request for an unresolvable host pays for no second lookup.
 
-    The 400 this used to be escaped `_fetch_and_store`'s ``httpx.HTTPError``
+    The 400 this used to be escaped `_fetch_and_store`'s ``httpx2.HTTPError``
     handler, so nothing was cached and every retry re-paid a full
     ``ndots``-expanded lookup in a cluster with no caching resolver.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     lookups: list[str] = []
@@ -1293,7 +1294,7 @@ async def test_requested_url_dns_failure_served_from_negative_cache(
 @pytest.mark.asyncio
 async def test_requested_url_dns_failure_detail_omits_the_resolver_text(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The stored and served detail says nothing the resolver said.
@@ -1303,7 +1304,7 @@ async def test_requested_url_dns_failure_detail_omits_the_resolver_text(
     inside the negative-TTL window, so it is scrubbed for the same reason
     a refused hop's and a rebound stored URL's are.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1327,11 +1328,11 @@ async def test_requested_url_dns_failure_detail_omits_the_resolver_text(
 @pytest.mark.asyncio
 async def test_requested_url_dns_failure_logs_the_specific_reason(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The resolver's reason scrubbed off the row is logged instead."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1357,7 +1358,7 @@ async def test_requested_url_dns_failure_logs_the_specific_reason(
 @pytest.mark.asyncio
 async def test_requested_url_without_addresses_negatively_cached(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A host that resolves to nothing is the same failure as one that
@@ -1368,7 +1369,7 @@ async def test_requested_url_without_addresses_negatively_cached(
     resolver errors rather than with the rejections (bad scheme, non-public
     address) that name something the client asked for and can fix.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1391,7 +1392,7 @@ async def test_requested_url_without_addresses_negatively_cached(
 @pytest.mark.asyncio
 async def test_chain_at_the_hop_cap_resolves(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain of exactly ``MAX_REDIRECTS`` hops resolves and is stored.
 
@@ -1409,10 +1410,10 @@ async def test_chain_at_the_hop_cap_resolves(
     terminal = "https://docs.example.com/en/21/objects.inv"
     for index, hop_url in enumerate(chain):
         next_url = chain[index + 1] if index + 1 < len(chain) else terminal
-        respx_mock.get(hop_url).mock(
+        httpx2_mock.get(hop_url).mock(
             return_value=Response(301, headers={"Location": next_url})
         )
-    terminal_route = respx_mock.get(terminal).mock(
+    terminal_route = httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1425,16 +1426,16 @@ async def test_chain_at_the_hop_cap_resolves(
     assert inventory.resolved_redirect_permanent is True
     assert terminal_route.call_count == 1
     # One request per allowed hop, plus the terminal the last hop reaches.
-    assert respx_mock.calls.call_count == MAX_REDIRECTS + 1
+    assert httpx2_mock.calls.call_count == MAX_REDIRECTS + 1
 
 
 @pytest.mark.asyncio
 async def test_redirect_loop_stops_at_hop_cap(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A redirect loop stops at the hop cap instead of spinning forever."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": INVENTORY_URL})
     )
 
@@ -1452,7 +1453,7 @@ async def test_redirect_loop_stops_at_hop_cap(
 @pytest.mark.asyncio
 async def test_hop_cap_reported_before_touching_the_next_target(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The hop cap is reported without inspecting the target it rules out.
@@ -1472,7 +1473,7 @@ async def test_hop_cap_reported_before_touching_the_next_target(
         location = poison if calls > MAX_REDIRECTS else INVENTORY_URL
         return Response(302, headers={"Location": location})
 
-    route = respx_mock.get(INVENTORY_URL).mock(side_effect=respond)
+    route = httpx2_mock.get(INVENTORY_URL).mock(side_effect=respond)
 
     resolved_hosts: list[str] = []
 
@@ -1502,7 +1503,7 @@ async def test_hop_cap_reported_before_touching_the_next_target(
 @pytest.mark.asyncio
 async def test_redirect_hop_bodies_not_counted_against_size_cap(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Redirect-hop bodies never count against the size cap.
 
@@ -1512,17 +1513,19 @@ async def test_redirect_hop_bodies_not_counted_against_size_cap(
     """
     hop_1 = "https://www.example.com/docs/latest/objects.inv"
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             302, headers={"Location": hop_1}, content=b"x" * 200
         )
     )
-    respx_mock.get(hop_1).mock(
+    httpx2_mock.get(hop_1).mock(
         return_value=Response(
             302, headers={"Location": terminal}, content=b"y" * 200
         )
     )
-    respx_mock.get(terminal).mock(return_value=Response(200, content=b"small"))
+    httpx2_mock.get(terminal).mock(
+        return_value=Response(200, content=b"small")
+    )
 
     service = _make_service(factory, max_content_size=64)
     async with factory.db_session.begin():
@@ -1535,7 +1538,7 @@ async def test_redirect_hop_bodies_not_counted_against_size_cap(
 @pytest.mark.asyncio
 async def test_small_redirect_hop_body_is_drained(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A small redirect-hop body is read to the end and discarded.
 
@@ -1553,12 +1556,12 @@ async def test_small_redirect_hop_body_is_drained(
         yield b"<html>moved</html>"
         drained = True
 
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             302, headers={"Location": terminal}, content=hop_body()
         )
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1573,7 +1576,7 @@ async def test_small_redirect_hop_body_is_drained(
 @pytest.mark.asyncio
 async def test_oversized_redirect_hop_body_is_abandoned(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A redirect hop dumping a huge body is abandoned, not drained.
 
@@ -1595,12 +1598,12 @@ async def test_oversized_redirect_hop_body_is_abandoned(
             yielded += 1
             yield b"x" * chunk_size
 
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             302, headers={"Location": terminal}, content=hop_body()
         )
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1615,7 +1618,7 @@ async def test_oversized_redirect_hop_body_is_abandoned(
 @pytest.mark.asyncio
 async def test_repeated_host_in_a_chain_is_resolved_once(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A host revisited within one chain is guard-resolved only once.
@@ -1628,13 +1631,13 @@ async def test_repeated_host_in_a_chain_is_resolved_once(
     """
     hop = "https://www.example.com/docs/latest/objects.inv"
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop})
     )
-    respx_mock.get(hop).mock(
+    httpx2_mock.get(hop).mock(
         return_value=Response(302, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     resolutions: list[str] = []
@@ -1658,7 +1661,7 @@ async def test_repeated_host_in_a_chain_is_resolved_once(
 @pytest.mark.asyncio
 async def test_validated_hosts_are_not_remembered_across_fetches(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Guard-validated hosts are forgotten when the fetch ends.
@@ -1671,16 +1674,16 @@ async def test_validated_hosts_are_not_remembered_across_fetches(
     other_url = "https://docs.example.com/en/v1/objects.inv"
     hop = "https://cdn.example.com/latest/objects.inv"
     other_hop = "https://cdn.example.com/v1/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop})
     )
-    respx_mock.get(other_url).mock(
+    httpx2_mock.get(other_url).mock(
         return_value=Response(302, headers={"Location": other_hop})
     )
-    respx_mock.get(hop).mock(
+    httpx2_mock.get(hop).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
-    respx_mock.get(other_hop).mock(
+    httpx2_mock.get(other_hop).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
     resolutions: list[str] = []
@@ -1703,7 +1706,7 @@ async def test_validated_hosts_are_not_remembered_across_fetches(
 @pytest.mark.asyncio
 async def test_repeated_host_hop_is_still_scheme_checked(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A hop back to a validated host over ``http`` is still rejected.
 
@@ -1711,10 +1714,10 @@ async def test_repeated_host_hop_is_still_scheme_checked(
     scheme check runs on every hop however familiar its host.
     """
     hop = "http://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop})
     )
-    hop_route = respx_mock.get(hop).mock(
+    hop_route = httpx2_mock.get(hop).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1730,7 +1733,7 @@ async def test_repeated_host_hop_is_still_scheme_checked(
 @pytest.mark.asyncio
 async def test_slow_redirect_chain_stops_at_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain dribbled out past the fetch budget gives up on the budget.
 
@@ -1745,7 +1748,7 @@ async def test_slow_redirect_chain_stops_at_the_time_budget(
         await asyncio.sleep(0.05)
         return Response(302, headers={"Location": INVENTORY_URL})
 
-    route = respx_mock.get(INVENTORY_URL).mock(side_effect=slow_redirect)
+    route = httpx2_mock.get(INVENTORY_URL).mock(side_effect=slow_redirect)
 
     # No ``begin()`` wrapper so the negative-cache row stays visible,
     # mirroring how the handler commits the failure path.
@@ -1762,7 +1765,7 @@ async def test_slow_redirect_chain_stops_at_the_time_budget(
 @pytest.mark.asyncio
 async def test_terminal_body_read_bounded_by_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A terminal body dribbled out past the fetch budget is abandoned.
 
@@ -1776,7 +1779,7 @@ async def test_terminal_body_read_bounded_by_the_time_budget(
             await asyncio.sleep(0.02)
             yield b"x"
 
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=dribbled_body())
     )
 
@@ -1792,7 +1795,7 @@ async def test_terminal_body_read_bounded_by_the_time_budget(
 @pytest.mark.asyncio
 async def test_redirect_guard_resolution_bounded_by_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hop whose host resolution hangs is cut off by the fetch budget.
@@ -1803,10 +1806,10 @@ async def test_redirect_guard_resolution_bounded_by_the_time_budget(
     chain has.
     """
     hop = "https://slow-dns.example.com/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop})
     )
-    hop_route = respx_mock.get(hop).mock(
+    hop_route = httpx2_mock.get(hop).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1832,7 +1835,7 @@ async def test_redirect_guard_resolution_bounded_by_the_time_budget(
 @pytest.mark.asyncio
 async def test_fast_redirect_chain_resolves_within_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A prompt multi-hop chain still resolves under a finite budget.
 
@@ -1842,13 +1845,13 @@ async def test_fast_redirect_chain_resolves_within_the_time_budget(
     """
     hop_1 = "https://www.example.com/docs/latest/objects.inv"
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": hop_1})
     )
-    respx_mock.get(hop_1).mock(
+    httpx2_mock.get(hop_1).mock(
         return_value=Response(302, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -1864,11 +1867,11 @@ async def test_fast_redirect_chain_resolves_within_the_time_budget(
 @pytest.mark.asyncio
 async def test_stalled_response_headers_stop_at_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An origin that stalls mid-response cannot outlast the fetch budget.
 
-    The per-hop httpx timeout is sized from the budget but re-armed on
+    The per-hop httpx2 timeout is sized from the budget but re-armed on
     every socket read while the response headers arrive, so it never adds
     up to the budget. Only cancelling the fetch at the deadline bounds an
     origin that stalls inside a single hop — the request's DB session is
@@ -1879,7 +1882,7 @@ async def test_stalled_response_headers_stop_at_the_time_budget(
         await asyncio.sleep(3)
         return Response(200, content=INVENTORY_BODY)
 
-    respx_mock.get(INVENTORY_URL).mock(side_effect=stalled)
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=stalled)
 
     # No ``begin()`` wrapper so the negative-cache row stays visible,
     # mirroring how the handler commits the failure path.
@@ -1895,7 +1898,7 @@ async def test_stalled_response_headers_stop_at_the_time_budget(
 @pytest.mark.asyncio
 async def test_requested_url_guard_bounded_by_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hung resolver on the requested URL is cut off by the fetch budget.
@@ -1904,7 +1907,7 @@ async def test_requested_url_guard_bounded_by_the_time_budget(
     budget covers it too a hung resolver ladder stalls the request — and its
     open DB session — outside every bound the fetch has.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -2000,7 +2003,7 @@ def test_write_time_assertion_rejects_the_batch_reference() -> None:
 @pytest.mark.asyncio
 async def test_refresh_304_keeps_content_and_bumps_fetch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 304 revalidation keeps the stored content and bumps date_fetched.
 
@@ -2021,7 +2024,7 @@ async def test_refresh_304_keeps_content_and_bumps_fetch(
         seen_headers.update(request.headers)
         return Response(304)
 
-    route = respx_mock.get(INVENTORY_URL).mock(side_effect=respond)
+    route = httpx2_mock.get(INVENTORY_URL).mock(side_effect=respond)
 
     # refresh_inventories owns its own commits, so it is called without a
     # surrounding transaction.
@@ -2047,7 +2050,7 @@ async def test_refresh_304_keeps_content_and_bumps_fetch(
 @pytest.mark.asyncio
 async def test_refresh_304_records_chain_from_this_revalidation(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 304 records the chain walked during that revalidation.
 
@@ -2067,10 +2070,10 @@ async def test_refresh_304_records_chain_from_this_revalidation(
         resolved_url=terminal,
         resolved_redirect_permanent=False,
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(return_value=Response(304))
+    httpx2_mock.get(terminal).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2086,7 +2089,7 @@ async def test_refresh_304_records_chain_from_this_revalidation(
 @pytest.mark.asyncio
 async def test_refresh_updates_resolved_url_when_chain_changes(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain that moves between fetches rewrites the stored resolved URL.
 
@@ -2104,10 +2107,10 @@ async def test_refresh_updates_resolved_url_when_chain_changes(
         resolved_url=old_terminal,
         resolved_redirect_permanent=True,
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": new_terminal})
     )
-    respx_mock.get(new_terminal).mock(
+    httpx2_mock.get(new_terminal).mock(
         return_value=Response(
             200, content=b"# Sphinx inventory version 2\nnew"
         )
@@ -2127,7 +2130,7 @@ async def test_refresh_updates_resolved_url_when_chain_changes(
 @pytest.mark.asyncio
 async def test_refresh_304_trusted_when_no_terminal_is_stored(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A row with no stored terminal trusts its 304 and records the chain.
 
@@ -2148,7 +2151,7 @@ async def test_refresh_304_trusted_when_no_terminal_is_stored(
         resolved_url=None,
         resolved_redirect_permanent=None,
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": terminal})
     )
 
@@ -2158,7 +2161,7 @@ async def test_refresh_304_trusted_when_no_terminal_is_stored(
         conditional_requests.append("if-none-match" in request.headers)
         return Response(304)
 
-    terminal_route = respx_mock.get(terminal).mock(side_effect=respond)
+    terminal_route = httpx2_mock.get(terminal).mock(side_effect=respond)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2182,7 +2185,7 @@ async def test_refresh_304_trusted_when_no_terminal_is_stored(
 @pytest.mark.asyncio
 async def test_refresh_withholds_validators_from_a_moved_terminal(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A re-pointed chain is never asked to revalidate the copy it lacks.
 
@@ -2206,7 +2209,7 @@ async def test_refresh_withholds_validators_from_a_moved_terminal(
         resolved_url=old_terminal,
         resolved_redirect_permanent=False,
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": new_terminal})
     )
 
@@ -2221,7 +2224,7 @@ async def test_refresh_withholds_validators_from_a_moved_terminal(
             return Response(304)
         return Response(200, content=new_body, headers={"ETag": '"v20-etag"'})
 
-    terminal_route = respx_mock.get(new_terminal).mock(side_effect=respond)
+    terminal_route = httpx2_mock.get(new_terminal).mock(side_effect=respond)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2244,7 +2247,7 @@ async def test_refresh_withholds_validators_from_a_moved_terminal(
 @pytest.mark.asyncio
 async def test_refresh_with_a_varying_terminal_costs_one_chain_per_run(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An origin whose terminal never repeats still costs one chain a run.
 
@@ -2282,8 +2285,8 @@ async def test_refresh_with_a_varying_terminal_costs_one_chain_per_run(
             return Response(304)
         return Response(200, content=body, headers={"ETag": '"shard-etag"'})
 
-    respx_mock.get(INVENTORY_URL).mock(side_effect=redirect)
-    respx_mock.get(
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=redirect)
+    httpx2_mock.get(
         url__regex=r"https://docs\.example\.com/shard-\d+/objects\.inv"
     ).mock(side_effect=respond)
 
@@ -2303,13 +2306,13 @@ async def test_refresh_with_a_varying_terminal_costs_one_chain_per_run(
         ("https://docs.example.com/shard-1/objects.inv", False),
         ("https://docs.example.com/shard-2/objects.inv", False),
     ]
-    assert respx_mock.calls.call_count == 4
+    assert httpx2_mock.calls.call_count == 4
 
 
 @pytest.mark.asyncio
 async def test_refresh_304_without_a_validator_records_a_failure(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 304 answering a validator-less refresh is upstream misbehavior.
 
@@ -2331,7 +2334,7 @@ async def test_refresh_304_without_a_validator_records_a_failure(
         date_requested=now - timedelta(days=1),
         last_fetch_status=InventoryFetchStatus.failure,
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2349,7 +2352,7 @@ async def test_refresh_304_without_a_validator_records_a_failure(
 @pytest.mark.asyncio
 async def test_refresh_304_from_a_withheld_validator_fails(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A moved terminal that 304s an unconditional request is a failure.
 
@@ -2372,11 +2375,11 @@ async def test_refresh_304_from_a_withheld_validator_fails(
         resolved_url=old_terminal,
         resolved_redirect_permanent=False,
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": new_terminal})
     )
     # The moved terminal answers 304 to everything, conditional or not.
-    terminal_route = respx_mock.get(new_terminal).mock(
+    terminal_route = httpx2_mock.get(new_terminal).mock(
         return_value=Response(304)
     )
 
@@ -2399,7 +2402,7 @@ async def test_refresh_304_from_a_withheld_validator_fails(
 @pytest.mark.asyncio
 async def test_refresh_200_replaces_content_and_validators(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 200 revalidation replaces content, etag, and last-modified."""
     now = datetime.now(tz=UTC).replace(microsecond=0)
@@ -2414,7 +2417,7 @@ async def test_refresh_200_replaces_content_and_validators(
     )
 
     new_body = b"# Sphinx inventory version 2\nnew payload"
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=new_body,
@@ -2443,7 +2446,7 @@ async def test_refresh_200_replaces_content_and_validators(
 @pytest.mark.asyncio
 async def test_refresh_skips_inventories_outside_active_window(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An inventory requested outside the active window is not refreshed."""
     now = datetime.now(tz=UTC).replace(microsecond=0)
@@ -2461,8 +2464,8 @@ async def test_refresh_skips_inventories_outside_active_window(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=60),
     )
-    active_route = respx_mock.get(active_url).mock(return_value=Response(304))
-    inactive_route = respx_mock.get(inactive_url).mock(
+    active_route = httpx2_mock.get(active_url).mock(return_value=Response(304))
+    inactive_route = httpx2_mock.get(inactive_url).mock(
         return_value=Response(304)
     )
 
@@ -2478,7 +2481,7 @@ async def test_refresh_skips_inventories_outside_active_window(
 @pytest.mark.asyncio
 async def test_refresh_per_inventory_failure_does_not_abort_batch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A per-inventory refresh failure is logged and the batch continues."""
     now = datetime.now(tz=UTC).replace(microsecond=0)
@@ -2497,8 +2500,8 @@ async def test_refresh_per_inventory_failure_does_not_abort_batch(
         date_fetched=now - timedelta(hours=3),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(failing_url).mock(return_value=Response(500))
-    respx_mock.get(ok_url).mock(return_value=Response(304))
+    httpx2_mock.get(failing_url).mock(return_value=Response(500))
+    httpx2_mock.get(ok_url).mock(return_value=Response(304))
 
     with structlog.testing.capture_logs() as captured:
         service = factory.create_intersphinx_cache_service()
@@ -2520,7 +2523,7 @@ async def test_refresh_per_inventory_failure_does_not_abort_batch(
 @pytest.mark.asyncio
 async def test_refresh_bookkeeping_failure_does_not_abort_batch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A database error while *recording* a refresh failure is counted, not
@@ -2549,8 +2552,8 @@ async def test_refresh_bookkeeping_failure_does_not_abort_batch(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(failing_url).mock(return_value=Response(500))
-    respx_mock.get(ok_url).mock(return_value=Response(304))
+    httpx2_mock.get(failing_url).mock(return_value=Response(500))
+    httpx2_mock.get(ok_url).mock(return_value=Response(304))
 
     unpatched_write = IntersphinxInventoryStore.update_refresh_failure
 
@@ -2599,7 +2602,7 @@ async def test_refresh_bookkeeping_failure_does_not_abort_batch(
 @pytest.mark.asyncio
 async def test_refresh_failure_backs_off_until_the_next_interval(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failed refresh leaves the front of the due list until the next
     interval.
@@ -2618,7 +2621,7 @@ async def test_refresh_failure_backs_off_until_the_next_interval(
         date_fetched=fetched_at,
         date_requested=now - timedelta(days=1),
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(500))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(500))
 
     service = factory.create_intersphinx_cache_service()
     first = await service.refresh_inventories(now=now)
@@ -2658,7 +2661,7 @@ async def test_refresh_failure_backs_off_until_the_next_interval(
 @pytest.mark.asyncio
 async def test_refresh_failure_marker_dates_the_attempt_not_the_batch(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The backoff marker is stamped when the failure is written.
 
@@ -2691,7 +2694,7 @@ async def test_refresh_failure_marker_dates_the_attempt_not_the_batch(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(INVENTORY_URL).mock(side_effect=slow_failure)
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=slow_failure)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2706,7 +2709,7 @@ async def test_refresh_failure_marker_dates_the_attempt_not_the_batch(
 @pytest.mark.asyncio
 async def test_refresh_304_leaves_a_concurrently_refreshed_row_alone(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A ``304`` write is dropped when the row changed under the batch.
 
@@ -2759,7 +2762,7 @@ async def test_refresh_304_leaves_a_concurrently_refreshed_row_alone(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(INVENTORY_URL).mock(side_effect=concurrent_success)
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=concurrent_success)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2782,7 +2785,7 @@ async def test_refresh_304_leaves_a_concurrently_refreshed_row_alone(
 @pytest.mark.asyncio
 async def test_refresh_failure_leaves_a_concurrently_refreshed_row_alone(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failure write is dropped when the row changed under the batch.
 
@@ -2835,7 +2838,7 @@ async def test_refresh_failure_leaves_a_concurrently_refreshed_row_alone(
         date_requested=now - timedelta(days=1),
         last_fetch_status=InventoryFetchStatus.failure,
     )
-    respx_mock.get(INVENTORY_URL).mock(side_effect=concurrent_success)
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=concurrent_success)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -2853,7 +2856,7 @@ async def test_refresh_failure_leaves_a_concurrently_refreshed_row_alone(
 @pytest.mark.asyncio
 async def test_refresh_success_after_failure_restores_the_cadence(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A successful refresh clears the backoff a failure left behind."""
     now = datetime.now(tz=UTC).replace(microsecond=0)
@@ -2865,7 +2868,7 @@ async def test_refresh_success_after_failure_restores_the_cadence(
         date_requested=now - timedelta(days=1),
     )
     new_body = b"# Sphinx inventory version 2\nrecovered payload"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         side_effect=[Response(500), Response(200, content=new_body)]
     )
 
@@ -2892,7 +2895,7 @@ async def test_refresh_success_after_failure_restores_the_cadence(
 @pytest.mark.asyncio
 async def test_refresh_redirect_hop_dns_failure_skips_one_inventory(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hop that fails to resolve skips its inventory, not the whole batch.
@@ -2920,10 +2923,10 @@ async def test_refresh_redirect_hop_dns_failure_skips_one_inventory(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(failing_url).mock(
+    httpx2_mock.get(failing_url).mock(
         return_value=Response(302, headers={"Location": retired})
     )
-    ok_route = respx_mock.get(ok_url).mock(return_value=Response(304))
+    ok_route = httpx2_mock.get(ok_url).mock(return_value=Response(304))
 
     async def resolve(host: str) -> list[str]:
         if host == "retired.example.com":
@@ -2948,7 +2951,7 @@ async def test_refresh_redirect_hop_dns_failure_skips_one_inventory(
 @pytest.mark.asyncio
 async def test_refresh_rebound_stored_url_detail_omits_resolution(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stored URL the guard now refuses stores a scrubbed detail.
@@ -2968,7 +2971,7 @@ async def test_refresh_rebound_stored_url_detail_omits_resolution(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     async def resolve(host: str) -> list[str]:
         return ["10.0.0.5"]
@@ -2994,7 +2997,7 @@ async def test_refresh_rebound_stored_url_detail_omits_resolution(
 @pytest.mark.asyncio
 async def test_refresh_rebound_stored_url_logs_the_specific_reason(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The reason scrubbed off the row is logged for operators instead.
@@ -3011,7 +3014,7 @@ async def test_refresh_rebound_stored_url_logs_the_specific_reason(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     async def resolve(host: str) -> list[str]:
         return ["10.0.0.5"]
@@ -3038,7 +3041,7 @@ async def test_refresh_rebound_stored_url_logs_the_specific_reason(
 @pytest.mark.asyncio
 async def test_refresh_guard_resolution_bounded_by_the_time_budget(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hung resolver on the stored URL skips one inventory, not the batch.
@@ -3055,7 +3058,7 @@ async def test_refresh_guard_resolution_bounded_by_the_time_budget(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     async def resolve(host: str) -> list[str]:
         await asyncio.sleep(3)
@@ -3083,7 +3086,7 @@ async def test_refresh_guard_resolution_bounded_by_the_time_budget(
 @pytest.mark.asyncio
 async def test_refresh_malformed_redirect_location_counts_as_failure(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A malformed ``Location`` on the refresh path fails just that
     inventory.
@@ -3099,7 +3102,7 @@ async def test_refresh_malformed_redirect_location_counts_as_failure(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             301, headers={"Location": "https://docs.example.com:notaport/x"}
         )
@@ -3119,13 +3122,13 @@ async def test_refresh_malformed_redirect_location_counts_as_failure(
 @pytest.mark.asyncio
 async def test_refresh_overlong_redirect_location_skips_one_inventory(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
-    """A ``Location`` httpx cannot join skips its inventory, not the batch.
+    """A ``Location`` httpx2 cannot join skips its inventory, not the batch.
 
-    httpx joins a 3xx ``Location`` itself even under
-    ``follow_redirects=False``, and ``httpx.InvalidURL`` is not an
-    ``httpx.HTTPError``, so an unconverted one escapes the per-inventory
+    httpx2 joins a 3xx ``Location`` itself even under
+    ``follow_redirects=False``, and ``httpx2.InvalidURL`` is not an
+    ``httpx2.HTTPError``, so an unconverted one escapes the per-inventory
     handler. The failing inventory is the stalest, so it is refreshed
     first: the escape would abort the run before the second inventory is
     ever attempted and — because the aborted row keeps its old
@@ -3148,10 +3151,10 @@ async def test_refresh_overlong_redirect_location_skips_one_inventory(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(failing_url).mock(
+    httpx2_mock.get(failing_url).mock(
         return_value=Response(302, headers={"Location": "/" + "a" * 65530})
     )
-    ok_route = respx_mock.get(ok_url).mock(return_value=Response(304))
+    ok_route = httpx2_mock.get(ok_url).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -3172,7 +3175,7 @@ async def test_refresh_overlong_redirect_location_skips_one_inventory(
 @pytest.mark.asyncio
 async def test_refresh_oversized_response_counts_as_failure(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A refresh 200 over the size cap is a failure and keeps stored content.
 
@@ -3187,7 +3190,7 @@ async def test_refresh_oversized_response_counts_as_failure(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=b"x" * 200)  # over the 64-byte cap
     )
 
@@ -3206,7 +3209,7 @@ async def test_refresh_oversized_response_counts_as_failure(
 @pytest.mark.asyncio
 async def test_refresh_empty_response_counts_as_failure(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A refresh ``200`` carrying no bytes fails and keeps stored content.
 
@@ -3223,7 +3226,9 @@ async def test_refresh_empty_response_counts_as_failure(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(200, content=b""))
+    httpx2_mock.get(INVENTORY_URL).mock(
+        return_value=Response(200, content=b"")
+    )
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -3240,7 +3245,7 @@ async def test_refresh_empty_response_counts_as_failure(
 @pytest.mark.asyncio
 async def test_refresh_commits_each_inventory_independently(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Each inventory's refresh outcome is committed on its own, without a
     caller-managed transaction.
@@ -3267,10 +3272,10 @@ async def test_refresh_commits_each_inventory_independently(
         date_requested=now - timedelta(days=1),
     )
     new_a = b"# Sphinx inventory version 2\nnew-a payload"
-    respx_mock.get(url_a).mock(
+    httpx2_mock.get(url_a).mock(
         return_value=Response(200, content=new_a, headers={"ETag": '"new-a"'})
     )
-    respx_mock.get(url_b).mock(return_value=Response(304))
+    httpx2_mock.get(url_b).mock(return_value=Response(304))
 
     # No surrounding transaction: the service owns its own commit boundaries.
     service = factory.create_intersphinx_cache_service()
@@ -3301,7 +3306,7 @@ async def test_refresh_commits_each_inventory_independently(
 @pytest.mark.asyncio
 async def test_refresh_sends_validators_only_at_the_stored_terminal(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A recorded terminal gets both validators and the hops before it none.
 
@@ -3330,8 +3335,8 @@ async def test_refresh_sends_validators_only_at_the_stored_terminal(
             return Response(301, headers={"Location": terminal})
         return Response(304)
 
-    respx_mock.get(INVENTORY_URL).mock(side_effect=record)
-    terminal_route = respx_mock.get(terminal).mock(side_effect=record)
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=record)
+    terminal_route = httpx2_mock.get(terminal).mock(side_effect=record)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -3356,7 +3361,7 @@ async def test_refresh_sends_validators_only_at_the_stored_terminal(
 @pytest.mark.asyncio
 async def test_refresh_drops_if_modified_since_across_a_redirect(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """With no recorded terminal, a chain keeps the ETag but drops the date.
 
@@ -3389,8 +3394,8 @@ async def test_refresh_drops_if_modified_since_across_a_redirect(
             return Response(302, headers={"Location": terminal})
         return Response(304)
 
-    respx_mock.get(INVENTORY_URL).mock(side_effect=record)
-    terminal_route = respx_mock.get(terminal).mock(side_effect=record)
+    httpx2_mock.get(INVENTORY_URL).mock(side_effect=record)
+    terminal_route = httpx2_mock.get(terminal).mock(side_effect=record)
 
     service = factory.create_intersphinx_cache_service()
     summary = await service.refresh_inventories(now=now)
@@ -3415,14 +3420,14 @@ async def test_refresh_drops_if_modified_since_across_a_redirect(
 @pytest.mark.asyncio
 async def test_cold_miss_logs_terminal_url_and_hop_count(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold-miss fetch logs the terminal URL and the hop count."""
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -3442,7 +3447,7 @@ async def test_cold_miss_logs_terminal_url_and_hop_count(
 @pytest.mark.asyncio
 async def test_refresh_logs_terminal_url_and_hop_count(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A refresh logs the terminal URL and the hop count."""
     now = datetime.now(tz=UTC).replace(microsecond=0)
@@ -3455,10 +3460,10 @@ async def test_refresh_logs_terminal_url_and_hop_count(
         resolved_url=terminal,
         resolved_redirect_permanent=True,
     )
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(return_value=Response(304))
+    httpx2_mock.get(terminal).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     with structlog.testing.capture_logs() as captured:
@@ -3475,7 +3480,7 @@ async def test_refresh_logs_terminal_url_and_hop_count(
 @pytest.mark.asyncio
 async def test_when_stale_revalidates_a_stale_row(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """``when_stale`` sends a conditional GET for a row past the TTL.
 
@@ -3490,7 +3495,7 @@ async def test_when_stale_revalidates_a_stale_row(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(days=1),
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     # A revalidating serve commits its own short transactions, so it is
     # called without a surrounding one.
@@ -3511,7 +3516,7 @@ async def test_when_stale_revalidates_a_stale_row(
 @pytest.mark.asyncio
 async def test_when_stale_serves_a_fresh_row_without_upstream(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """``when_stale`` leaves a row inside the TTL alone.
 
@@ -3526,7 +3531,7 @@ async def test_when_stale_serves_a_fresh_row_without_upstream(
         date_fetched=now - timedelta(minutes=1),
         date_requested=now - timedelta(minutes=1),
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     served = await service.get_inventory(
@@ -3542,7 +3547,7 @@ async def test_when_stale_serves_a_fresh_row_without_upstream(
 @pytest.mark.asyncio
 async def test_when_stale_honours_the_refresh_backoff(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A row inside its refresh backoff is served stale, not re-asked.
 
@@ -3564,7 +3569,7 @@ async def test_when_stale_honours_the_refresh_backoff(
             error="upstream said 503",
             expected_date_fetched=now - timedelta(hours=2),
         )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     served = await service.get_inventory(
@@ -3580,7 +3585,7 @@ async def test_when_stale_honours_the_refresh_backoff(
 @pytest.mark.asyncio
 async def test_when_stale_replaces_content_on_200(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A ``200`` inline revalidation serves the bytes it just fetched."""
     now = datetime.now(tz=UTC).replace(microsecond=0)
@@ -3591,7 +3596,7 @@ async def test_when_stale_replaces_content_on_200(
         date_requested=now - timedelta(hours=2),
     )
     republished = b"# Sphinx inventory version 2\nrepublished payload"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=republished,
@@ -3615,7 +3620,7 @@ async def test_when_stale_replaces_content_on_200(
 @pytest.mark.asyncio
 async def test_when_stale_serves_stale_when_revalidation_fails(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failed inline revalidation serves the stored copy rather than raise.
 
@@ -3630,7 +3635,7 @@ async def test_when_stale_serves_stale_when_revalidation_fails(
         date_fetched=now - timedelta(hours=2),
         date_requested=now - timedelta(hours=2),
     )
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
 
     service = factory.create_intersphinx_cache_service()
     served = await service.get_inventory(
@@ -3645,7 +3650,7 @@ async def test_when_stale_serves_stale_when_revalidation_fails(
 @pytest.mark.asyncio
 async def test_a_failed_inline_revalidation_records_the_backoff(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failed inline revalidation marks the row's refresh backoff.
 
@@ -3661,7 +3666,7 @@ async def test_a_failed_inline_revalidation_records_the_backoff(
         date_fetched=stale_fetched,
         date_requested=stale_fetched,
     )
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
 
     service = factory.create_intersphinx_cache_service()
     await service.get_inventory(
@@ -3679,7 +3684,7 @@ async def test_a_failed_inline_revalidation_records_the_backoff(
 @pytest.mark.asyncio
 async def test_always_revalidates_a_row_inside_the_ttl(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """``always`` sends the conditional GET however fresh the row is.
 
@@ -3695,7 +3700,7 @@ async def test_always_revalidates_a_row_inside_the_ttl(
         date_requested=now - timedelta(minutes=1),
     )
     republished = b"# Sphinx inventory version 2\nrepublished payload"
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=republished)
     )
 
@@ -3713,14 +3718,14 @@ async def test_always_revalidates_a_row_inside_the_ttl(
 @pytest.mark.asyncio
 async def test_a_revalidating_mode_leaves_a_cold_miss_alone(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """With nothing stored there is nothing to revalidate.
 
     The cold-miss path is reached unchanged, so a revalidating caller's
     first ingest of a site behaves exactly as the default mode's does.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -3739,7 +3744,7 @@ async def test_a_revalidating_mode_leaves_a_cold_miss_alone(
 @pytest.mark.asyncio
 async def test_a_revalidating_mode_still_raises_from_the_negative_cache(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A live negative-cache row raises whatever mode asked for it.
 
@@ -3757,7 +3762,7 @@ async def test_a_revalidating_mode_still_raises_from_the_negative_cache(
         date_requested=now - timedelta(seconds=1),
         last_fetch_status=InventoryFetchStatus.failure,
     )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     service = factory.create_intersphinx_cache_service()
     with pytest.raises(UpstreamInventoryError):
@@ -3822,7 +3827,7 @@ def _recording_resolver(
 
 def _make_pinned_service(
     session: AsyncSession,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     resolve_host: HostResolver,
 ) -> intersphinx_service.IntersphinxCacheService:
     """Build a cache service fetching through ``http_client``."""
@@ -3860,9 +3865,9 @@ async def test_cold_miss_dials_the_guard_validated_address(
     the hostname a second time, and TLS and the ``Host`` header still name
     the hostname because the URL is never rewritten.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    async def record(request: httpx.Request) -> None:
+    async def record(request: httpx2.Request) -> None:
         requests.append(request)
 
     backend = FakeNetworkBackend(_serve_inventory)

@@ -11,7 +11,7 @@ import structlog
 from algoliasearch.search_client import SearchClient
 from faststream.kafka import KafkaBroker
 from faststream.kafka.publisher import DefaultPublisher
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.database import create_async_session
 from safir.github import GitHubAppClientFactory
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession

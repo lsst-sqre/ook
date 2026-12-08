@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
-import httpx
+import httpx2
 import pytest
 import structlog
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.database import create_async_session, create_database_engine
 from sqlalchemy import select
 
@@ -43,7 +43,7 @@ async def _seed_url_state(state: LinkState) -> None:
 
 
 async def _execute_check(
-    check_id: int, handler: Callable[[httpx.Request], httpx.Response]
+    check_id: int, handler: Callable[[httpx2.Request], httpx2.Response]
 ) -> None:
     """Execute a check against the test database with mocked HTTP, the
     way the Kafka consumer will invoke the service.
@@ -57,8 +57,8 @@ async def _execute_check(
         config.database_url, config.database_password
     )
     session = await create_async_session(engine)
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(handler)
+    async with httpx2.AsyncClient(
+        transport=httpx2.MockTransport(handler)
     ) as http_client:
         checker = UrlChecker(
             http_client=http_client,
@@ -323,10 +323,10 @@ async def test_check_poll_origin_paths_after_execution(
         "index",
     ]
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/gone":
-            return httpx.Response(404)
-        return httpx.Response(200)
+            return httpx2.Response(404)
+        return httpx2.Response(200)
 
     await _execute_check(check_id, handler)
 
@@ -611,10 +611,10 @@ async def test_poll_after_execution_reflects_results(
     location = response.headers["Location"]
     check_id = validate_base32_id(location.rstrip("/").rsplit("/", 1)[-1])
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/gone":
-            return httpx.Response(404)
-        return httpx.Response(200)
+            return httpx2.Response(404)
+        return httpx2.Response(200)
 
     await _execute_check(check_id, handler)
 
@@ -669,13 +669,13 @@ async def test_poll_reports_bot_blocked_url_as_blocked(
     location = response.headers["Location"]
     check_id = validate_base32_id(location.rstrip("/").rsplit("/", 1)[-1])
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/guarded":
-            return httpx.Response(
+            return httpx2.Response(
                 403,
                 headers={"server": "cloudflare", "cf-mitigated": "block"},
             )
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     await _execute_check(check_id, handler)
 

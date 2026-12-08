@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import respx
 import structlog
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from ook.config import config
 from ook.exceptions import GitHubOidcUnavailableError, InvalidOidcTokenError
@@ -55,11 +55,11 @@ def _make_verifier(
 @pytest.mark.asyncio
 async def test_valid_token_yields_provenance_claims(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token signed by a published key verifies and yields its claims."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(
         repository="lsst-sqre/documenteer",
         run_id="42",
@@ -78,7 +78,7 @@ async def test_valid_token_yields_provenance_claims(
 @pytest.mark.asyncio
 async def test_any_repository_is_accepted(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A valid token from an unrelated repository verifies.
 
@@ -86,7 +86,7 @@ async def test_any_repository_is_accepted(
     repository allowlist, so the claim is recorded rather than judged.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(repository="some-org/some-repo")
 
     claims = await _make_verifier(http_client).verify(token)
@@ -97,12 +97,12 @@ async def test_any_repository_is_accepted(
 @pytest.mark.asyncio
 async def test_bad_signature_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token signed by a different key than the one it names is rejected."""
     published = GitHubOidcSigningKey()
     impostor = GitHubOidcSigningKey(published.kid, key_name="impostor")
-    JwksMock(respx_mock, [published])
+    JwksMock(httpx2_mock, [published])
 
     with pytest.raises(InvalidOidcTokenError):
         await _make_verifier(http_client).verify(impostor.mint())
@@ -111,11 +111,11 @@ async def test_bad_signature_is_rejected(
 @pytest.mark.asyncio
 async def test_wrong_audience_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token minted for another audience is rejected."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(audience="https://other.example.com/ook")
 
     with pytest.raises(InvalidOidcTokenError):
@@ -125,11 +125,11 @@ async def test_wrong_audience_is_rejected(
 @pytest.mark.asyncio
 async def test_wrong_issuer_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token from an issuer other than GitHub Actions is rejected."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(issuer="https://token.actions.example.com")
 
     with pytest.raises(InvalidOidcTokenError):
@@ -139,11 +139,11 @@ async def test_wrong_issuer_is_rejected(
 @pytest.mark.asyncio
 async def test_expired_token_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token whose expiry has passed is rejected."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(lifetime=timedelta(minutes=-5))
 
     with pytest.raises(InvalidOidcTokenError):
@@ -153,7 +153,7 @@ async def test_expired_token_is_rejected(
 @pytest.mark.asyncio
 async def test_future_iat_within_the_leeway_is_accepted(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token issued a few seconds ahead of Ook's clock still verifies.
 
@@ -163,7 +163,7 @@ async def test_future_iat_within_the_leeway_is_accepted(
     rejection.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(
         repository="org/skewed-clock",
         extra_claims={"iat": _numeric_date(timedelta(seconds=5))},
@@ -177,7 +177,7 @@ async def test_future_iat_within_the_leeway_is_accepted(
 @pytest.mark.asyncio
 async def test_future_nbf_within_the_leeway_is_accepted(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The same skew tolerance covers a not-before claim.
 
@@ -186,7 +186,7 @@ async def test_future_nbf_within_the_leeway_is_accepted(
     the failure mode in place.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(
         repository="org/skewed-clock",
         extra_claims={"nbf": _numeric_date(timedelta(seconds=5))},
@@ -200,7 +200,7 @@ async def test_future_nbf_within_the_leeway_is_accepted(
 @pytest.mark.asyncio
 async def test_future_iat_beyond_the_leeway_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Skew tolerance widens the validity window; it does not remove it.
 
@@ -208,7 +208,7 @@ async def test_future_iat_beyond_the_leeway_is_rejected(
     it stays rejected.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(extra_claims={"iat": _numeric_date(timedelta(minutes=5))})
 
     with pytest.raises(InvalidOidcTokenError):
@@ -218,7 +218,7 @@ async def test_future_iat_beyond_the_leeway_is_rejected(
 @pytest.mark.asyncio
 async def test_expiry_beyond_the_leeway_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The skew tolerance on the expiry side is bounded to seconds.
 
@@ -229,7 +229,7 @@ async def test_expiry_beyond_the_leeway_is_rejected(
     token's lifetime the service documents rather than an open-ended one.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(lifetime=timedelta(seconds=-60))
 
     with pytest.raises(InvalidOidcTokenError):
@@ -239,7 +239,7 @@ async def test_expiry_beyond_the_leeway_is_rejected(
 @pytest.mark.asyncio
 async def test_zero_leeway_rejects_a_skewed_token(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The tolerated skew comes from the constructor, not a constant.
 
@@ -247,7 +247,7 @@ async def test_zero_leeway_rejects_a_skewed_token(
     accepted tokens above are accepted because of the leeway.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(extra_claims={"iat": _numeric_date(timedelta(seconds=5))})
     verifier = _make_verifier(http_client, token_leeway=timedelta(0))
 
@@ -258,11 +258,11 @@ async def test_zero_leeway_rejects_a_skewed_token(
 @pytest.mark.asyncio
 async def test_missing_provenance_claim_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token carrying no ``repository`` claim is rejected."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(drop_claims=["repository"])
 
     with pytest.raises(InvalidOidcTokenError):
@@ -272,7 +272,7 @@ async def test_missing_provenance_claim_is_rejected(
 @pytest.mark.asyncio
 async def test_non_string_provenance_claim_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A provenance claim that is present but not a string is rejected.
 
@@ -280,7 +280,7 @@ async def test_non_string_provenance_claim_is_rejected(
     service's own and needs its own test.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(run_id=1234567890)
 
     with pytest.raises(InvalidOidcTokenError):
@@ -290,10 +290,10 @@ async def test_non_string_provenance_claim_is_rejected(
 @pytest.mark.asyncio
 async def test_malformed_token_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A string that is not a JWT at all is rejected without a JWKS fetch."""
-    jwks = JwksMock(respx_mock, [GitHubOidcSigningKey()])
+    jwks = JwksMock(httpx2_mock, [GitHubOidcSigningKey()])
 
     with pytest.raises(InvalidOidcTokenError):
         await _make_verifier(http_client).verify("not-a-jwt")
@@ -304,11 +304,11 @@ async def test_malformed_token_is_rejected(
 @pytest.mark.asyncio
 async def test_token_without_key_id_is_rejected(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A token whose header names no key is rejected."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     token = key.mint(kid="")
 
     with pytest.raises(InvalidOidcTokenError):
@@ -318,11 +318,11 @@ async def test_token_without_key_id_is_rejected(
 @pytest.mark.asyncio
 async def test_unknown_key_id_refetches_once_then_fails(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An unknown key ID costs exactly one refetch before the rejection."""
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     token = key.mint(kid="a-key-github-never-published")
 
     with pytest.raises(InvalidOidcTokenError):
@@ -334,7 +334,7 @@ async def test_unknown_key_id_refetches_once_then_fails(
 @pytest.mark.asyncio
 async def test_unknown_key_ids_share_one_refetch_per_cooldown(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Serial unknown key IDs cost one refetch, not one refetch each.
 
@@ -344,7 +344,7 @@ async def test_unknown_key_ids_share_one_refetch_per_cooldown(
     hand to a caller.
     """
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     verifier = _make_verifier(http_client)
 
     for _ in range(2):
@@ -358,7 +358,7 @@ async def test_unknown_key_ids_share_one_refetch_per_cooldown(
 @pytest.mark.asyncio
 async def test_rotated_key_is_picked_up_by_the_refetch(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A key published since the last fetch verifies on the refetch.
 
@@ -367,7 +367,7 @@ async def test_rotated_key_is_picked_up_by_the_refetch(
     """
     old_key = GitHubOidcSigningKey("github-oidc-key-1")
     new_key = GitHubOidcSigningKey("github-oidc-key-2")
-    jwks = JwksMock(respx_mock, [old_key])
+    jwks = JwksMock(httpx2_mock, [old_key])
     verifier = _make_verifier(http_client)
 
     # Warm the cache with a document that does not yet publish the new key.
@@ -384,7 +384,7 @@ async def test_rotated_key_is_picked_up_by_the_refetch(
 @pytest.mark.asyncio
 async def test_rotated_key_is_picked_up_after_the_cooldown(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The cooldown delays the rotation refetch rather than cancelling it.
 
@@ -395,7 +395,7 @@ async def test_rotated_key_is_picked_up_after_the_cooldown(
     """
     old_key = GitHubOidcSigningKey("github-oidc-key-1")
     new_key = GitHubOidcSigningKey("github-oidc-key-2")
-    jwks = JwksMock(respx_mock, [old_key])
+    jwks = JwksMock(httpx2_mock, [old_key])
     verifier = _make_verifier(
         http_client, jwks_kid_miss_cooldown=_TINY_COOLDOWN
     )
@@ -416,11 +416,11 @@ async def test_rotated_key_is_picked_up_after_the_cooldown(
 @pytest.mark.asyncio
 async def test_jwks_is_cached_within_the_ttl(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Repeated verifications inside the TTL make one upstream request."""
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     verifier = _make_verifier(http_client)
 
     await verifier.verify(key.mint())
@@ -432,11 +432,11 @@ async def test_jwks_is_cached_within_the_ttl(
 @pytest.mark.asyncio
 async def test_jwks_is_refetched_after_the_ttl(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A verification after the TTL lapses refetches the JWKS."""
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     verifier = _make_verifier(http_client, jwks_ttl=_TINY_TTL)
 
     await verifier.verify(key.mint())
@@ -449,11 +449,11 @@ async def test_jwks_is_refetched_after_the_ttl(
 @pytest.mark.asyncio
 async def test_concurrent_cold_verifications_fetch_once(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Simultaneous first verifications share a single JWKS fetch."""
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     verifier = _make_verifier(http_client)
 
     await asyncio.gather(*(verifier.verify(key.mint()) for _ in range(4)))
@@ -464,11 +464,11 @@ async def test_concurrent_cold_verifications_fetch_once(
 @pytest.mark.asyncio
 async def test_unfetchable_jwks_reports_unavailable(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """With no cached keys and a failing fetch, no verdict is reached."""
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     jwks.status_code = 503
 
     with pytest.raises(GitHubOidcUnavailableError):
@@ -478,11 +478,11 @@ async def test_unfetchable_jwks_reports_unavailable(
 @pytest.mark.asyncio
 async def test_unparsable_jwks_reports_unavailable(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A JWKS document that is not a key set is treated as a failed fetch."""
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     jwks.body = ["not", "a", "key", "set"]
 
     with pytest.raises(GitHubOidcUnavailableError):
@@ -492,7 +492,7 @@ async def test_unparsable_jwks_reports_unavailable(
 @pytest.mark.asyncio
 async def test_cached_keys_survive_a_failed_refetch(
     http_client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failed refetch keeps verifying tokens against the cached keys.
 
@@ -500,7 +500,7 @@ async def test_cached_keys_survive_a_failed_refetch(
     while GitHub's JWKS endpoint is unreachable.
     """
     key = GitHubOidcSigningKey()
-    jwks = JwksMock(respx_mock, [key])
+    jwks = JwksMock(httpx2_mock, [key])
     verifier = _make_verifier(http_client, jwks_ttl=_TINY_TTL)
 
     await verifier.verify(key.mint())

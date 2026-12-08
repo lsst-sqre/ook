@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 import respx
 import sphobjinv
-from httpx import AsyncClient, Response
+from httpx import Response
+from httpx2 import AsyncClient
 
 from ook.config import config
 
@@ -57,13 +58,13 @@ async def _register(client: AsyncClient, *, url: str, title: str) -> str:
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_ingests_every_source(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A trigger with no source URL ingests the whole registry."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("pkg.Thing"))
     )
-    respx_mock.get(OTHER_INVENTORY_URL).mock(
+    httpx2_mock.get(OTHER_INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("other.Thing"))
     )
     await _register(client, url=INVENTORY_URL, title="A docs")
@@ -90,12 +91,12 @@ async def test_post_ingest_intersphinx_ingests_every_source(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_reports_the_registration_id(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A result names its source by the Base32 ID the registry published,
     so an outcome can be carried straight back to the registration.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("pkg.Thing"))
     )
     source_id = await _register(client, url=INVENTORY_URL, title="A docs")
@@ -110,13 +111,13 @@ async def test_post_ingest_intersphinx_reports_the_registration_id(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_can_name_one_source(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A trigger naming a source URL ingests that source alone."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("pkg.Thing"))
     )
-    other_route = respx_mock.get(OTHER_INVENTORY_URL).mock(
+    other_route = httpx2_mock.get(OTHER_INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("other.Thing"))
     )
     await _register(client, url=INVENTORY_URL, title="A docs")
@@ -134,7 +135,7 @@ async def test_post_ingest_intersphinx_can_name_one_source(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_reports_a_failing_source(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A site that cannot be read is reported in the body, not as an error.
 
@@ -142,7 +143,7 @@ async def test_post_ingest_intersphinx_reports_a_failing_source(
     origin is that site's news, so it is reported per source rather than
     turned into a status code that says nothing about the others.
     """
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
     await _register(client, url=INVENTORY_URL, title="A docs")
 
     response = await client.post(INGEST_URL)
@@ -185,7 +186,7 @@ async def test_openapi_documents_the_admin_scope_on_the_trigger(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_reports_the_cache_status(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """Each result says how fresh the inventory it was built from was.
 
@@ -194,7 +195,7 @@ async def test_post_ingest_intersphinx_reports_the_cache_status(
     revalidate describe the site as it last was, and nothing else in the
     response distinguishes that from a run that read the site.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("pkg.Thing"))
     )
     await _register(client, url=INVENTORY_URL, title="A docs")
@@ -209,10 +210,10 @@ async def test_post_ingest_intersphinx_reports_the_cache_status(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_reports_no_cache_status_on_failure(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A source that could not be read has no inventory freshness to report."""
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
     await _register(client, url=INVENTORY_URL, title="A docs")
 
     response = await client.post(INGEST_URL)
@@ -225,7 +226,7 @@ async def test_post_ingest_intersphinx_reports_no_cache_status_on_failure(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_reports_an_unchanged_source(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A run that recognized a site's inventory says so rather than lying.
 
@@ -233,7 +234,7 @@ async def test_post_ingest_intersphinx_reports_an_unchanged_source(
     from "this site publishes what Ook already ingested": both report zero
     entities and zero links under a successful status.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("pkg.Thing"))
     )
     await _register(client, url=INVENTORY_URL, title="A docs")
@@ -253,10 +254,10 @@ async def test_post_ingest_intersphinx_reports_an_unchanged_source(
 
 @pytest.mark.asyncio
 async def test_post_ingest_intersphinx_reports_a_changed_source(
-    client: AsyncClient, respx_mock: respx.Router
+    client: AsyncClient, httpx2_mock: respx.Router
 ) -> None:
     """A source whose links the run replaced is not reported as unchanged."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory("pkg.Thing"))
     )
     await _register(client, url=INVENTORY_URL, title="A docs")

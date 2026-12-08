@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Self
 
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.github import GitHubAppClientFactory
 from structlog.stdlib import BoundLogger
 

@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-import httpx
+import httpx2
 from fastapi import Depends
 
 from ook.config import config
@@ -64,7 +64,7 @@ async def handle_ltd_document_ingest(
             await lander_service.ingest(
                 published_url=message.url,
             )
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         if e.response.status_code != 404:
             raise
         # A project can be queued and then disappear (or not be published

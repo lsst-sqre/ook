@@ -4,13 +4,13 @@ A caller validates a host with `resolve_and_validate` and then makes its
 request inside `pinned_to`, which records host → validated address in a
 context variable for the duration of that one request.
 `PinningNetworkBackend`, the network backend under the guarded client's
-connection pool, reads that mapping when httpcore opens a socket and dials
+connection pool, reads that mapping when httpcore2 opens a socket and dials
 the validated address instead of re-resolving the hostname, which closes the
 DNS-rebinding gap between the guard's lookup and the connect.
 
 The rule this module exists to uphold: **no service rewrites a URL host to
 an IP.** The request URL keeps its hostname, so TLS SNI and certificate
-verification use the hostname, and httpcore's connection pool -- keyed on
+verification use the hostname, and httpcore2's connection pool -- keyed on
 ``(scheme, host, port)`` -- reuses a connection only for the same hostname.
 Rewriting the host to the pinned IP instead keys the pool by IP, and a CDN
 serving several hostnames from one address (Fastly serves docs.python.org
@@ -27,10 +27,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from types import MappingProxyType
 
-import httpcore
-import httpx
+import httpcore2
+import httpx2
 import structlog
-from httpcore._backends.auto import AutoBackend
+from httpcore2._backends.auto import AutoBackend
 from structlog.stdlib import BoundLogger
 
 from ._guard import (
@@ -53,17 +53,17 @@ _NO_PINS: Mapping[str, str] = MappingProxyType({})
 _pins: ContextVar[Mapping[str, str]] = ContextVar("ook_guardedhttp_pins")
 """Host → validated address for the request about to be made.
 
-Keyed by `_host_key`, so a caller's hostname and the one httpcore hands
+Keyed by `_host_key`, so a caller's hostname and the one httpcore2 hands
 `PinningNetworkBackend.connect_tcp` agree however each is spelled.
 """
 
 
-class GuardRefusedConnectError(httpcore.ConnectError):
+class GuardRefusedConnectError(httpcore2.ConnectError):
     """`PinningNetworkBackend` refused to dial a host the SSRF guard
     rejected.
 
     Raised only on the fallback path, for a request made with no pinned
-    address. httpx reports it to the caller as an ``httpx.ConnectError``
+    address. httpx2 reports it to the caller as an ``httpx2.ConnectError``
     carrying the same message, which names the rejection.
     """
 
@@ -122,8 +122,8 @@ def pinned_address(host: str) -> str | None:
     return _pins.get(_NO_PINS).get(_host_key(host))
 
 
-class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
-    """An httpcore network backend that dials guard-validated addresses.
+class PinningNetworkBackend(httpcore2.AsyncNetworkBackend):
+    """An httpcore2 network backend that dials guard-validated addresses.
 
     ``connect_tcp`` dials the address `pinned_to` set for the host rather
     than the host itself. A request made with no pinned address fails
@@ -136,7 +136,7 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
     Parameters
     ----------
     backend
-        The backend that actually opens sockets. Defaults to httpcore's
+        The backend that actually opens sockets. Defaults to httpcore2's
         ``AutoBackend``, the one its connection pool uses by default;
         injectable for testing.
     resolve_host
@@ -149,7 +149,7 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
     def __init__(
         self,
         *,
-        backend: httpcore.AsyncNetworkBackend | None = None,
+        backend: httpcore2.AsyncNetworkBackend | None = None,
         resolve_host: HostResolver | None = None,
         logger: BoundLogger | None = None,
     ) -> None:
@@ -163,8 +163,8 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
         port: int,
         timeout: float | None = None,
         local_address: str | None = None,
-        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
-    ) -> httpcore.AsyncNetworkStream:
+        socket_options: Iterable[httpcore2.SOCKET_OPTION] | None = None,
+    ) -> httpcore2.AsyncNetworkStream:
         address = pinned_address(host)
         if address is None:
             address = await self._validate_unpinned(host, timeout)
@@ -180,8 +180,8 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
         self,
         path: str,
         timeout: float | None = None,
-        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
-    ) -> httpcore.AsyncNetworkStream:
+        socket_options: Iterable[httpcore2.SOCKET_OPTION] | None = None,
+    ) -> httpcore2.AsyncNetworkStream:
         return await self._backend.connect_unix_socket(
             path, timeout=timeout, socket_options=socket_options
         )
@@ -194,14 +194,14 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
     ) -> str:
         """Guard a host no caller pinned, returning the address to dial.
 
-        The lookup is held to the connect timeout, since httpx's own
+        The lookup is held to the connect timeout, since httpx2's own
         timeout covers only the connect this precedes.
 
         Raises
         ------
         GuardRefusedConnectError
             Raised if the guard rejects the host.
-        httpcore.ConnectTimeout
+        httpcore2.ConnectTimeout
             Raised if the lookup outlasts the connect timeout.
         """
         self._logger.warning(
@@ -219,7 +219,7 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
                 f"SSRF guard refused to connect: {exc}"
             ) from exc
         except TimeoutError as exc:
-            raise httpcore.ConnectTimeout(
+            raise httpcore2.ConnectTimeout(
                 f"Timed out resolving {host!r} for the SSRF guard"
             ) from exc
 
@@ -227,7 +227,7 @@ class PinningNetworkBackend(httpcore.AsyncNetworkBackend):
 def _host_key(host: str) -> str:
     """Normalize a host into the key `pinned_to` and the backend share.
 
-    httpcore hands ``connect_tcp`` the URL's raw host: IDNA-encoded,
+    httpcore2 hands ``connect_tcp`` the URL's raw host: IDNA-encoded,
     lowercased (except IPv6 literals, which keep their case), and
     unbracketed. A caller holding a URL may spell the same host as
     `urllib.parse.urlsplit` does instead (Unicode, lowercased), or as a
@@ -243,8 +243,8 @@ def _host_key(host: str) -> str:
     if bare.isascii():
         return bare.lower()
     try:
-        return httpx.URL(scheme="https", host=bare).raw_host.decode("ascii")
-    except httpx.InvalidURL, UnicodeError:
-        # httpx refuses the host outright, so no request can reach a
+        return httpx2.URL(scheme="https", host=bare).raw_host.decode("ascii")
+    except httpx2.InvalidURL, UnicodeError:
+        # httpx2 refuses the host outright, so no request can reach a
         # socket with it; any stable key will do.
         return bare.lower()

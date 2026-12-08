@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from httpx import AsyncClient, HTTPError
+from httpx2 import AsyncClient, HTTPError
 from structlog.stdlib import BoundLogger
 
 from ook.domain.algoliarecord import (

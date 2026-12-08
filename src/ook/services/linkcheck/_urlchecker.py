@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
-import httpx
-from httpx import AsyncClient
+import httpx2
+from httpx2 import AsyncClient
 from structlog.stdlib import BoundLogger
 
 from ook.domain.linkcheck import (
@@ -92,9 +92,9 @@ class _ResolutionFailedError(Exception):
 class _InvalidRedirectError(Exception):
     """A redirect's ``Location`` could not be resolved to a URL.
 
-    Raised by `_join_redirect_url` in place of the ``httpx.InvalidURL``
+    Raised by `_join_redirect_url` in place of the ``httpx2.InvalidURL``
     (or ``UnicodeError``) the join failed with, neither of which is an
-    ``httpx.HTTPError`` that `UrlChecker.check` would otherwise catch.
+    ``httpx2.HTTPError`` that `UrlChecker.check` would otherwise catch.
     """
 
 
@@ -284,21 +284,21 @@ class UrlChecker:
             return self._failure_outcome(str(e))
         except _InvalidRedirectError as e:
             return self._failure_outcome(str(e))
-        except httpx.InvalidURL as e:
-            # httpx resolves a 3xx ``Location`` itself even with
+        except httpx2.InvalidURL as e:
+            # httpx2 resolves a 3xx ``Location`` itself even with
             # follow_redirects=False, so a target that only overflows the
             # URL length limit once joined can be raised from inside the
             # request as well as from this checker's own join.
-            # httpx.InvalidURL is not an httpx.HTTPError, so without this
+            # httpx2.InvalidURL is not an httpx2.HTTPError, so without this
             # clause either route escapes check() and, through a batch
             # gather that does not collect exceptions, takes every other
             # URL's outcome with it.
             return self._failure_outcome(_malformed_redirect_detail(e))
-        except TimeoutError, httpx.TimeoutException:
+        except TimeoutError, httpx2.TimeoutException:
             return self._failure_outcome("Request timed out")
         except TooManyRedirectsError:
             return self._failure_outcome(f"Exceeded {MAX_REDIRECTS} redirects")
-        except httpx.HTTPError as e:
+        except httpx2.HTTPError as e:
             return self._failure_outcome(_describe_error(e))
         return self._response_outcome(result)
 
@@ -328,9 +328,9 @@ class UrlChecker:
                 # next request rather than firing an immediate GET (a
                 # second request) straight into the rate limit.
                 return result
-        except TimeoutError, httpx.TimeoutException:
+        except TimeoutError, httpx2.TimeoutException:
             raise
-        except httpx.HTTPError as e:
+        except httpx2.HTTPError as e:
             self._logger.debug(
                 "HEAD request failed; falling back to GET",
                 url=url,
@@ -426,7 +426,7 @@ class UrlChecker:
 
     async def _send(
         self, method: str, url: str, pinned: str
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         """Make one HTTP request under the concurrency cap and the
         per-host politeness interval, with its socket pinned to the
         guard-validated address.
@@ -567,7 +567,7 @@ class UrlChecker:
         except NonPublicHostError as e:
             raise _UnsupportedUrlError(str(e)) from e
         except HostResolutionError as e:
-            # Not an httpx.HTTPError: funnelling it into one failure here
+            # Not an httpx2.HTTPError: funnelling it into one failure here
             # keeps a hostile hostname (an unknown host, or a label IDNA
             # cannot encode) from escaping check() and taking every other
             # URL's outcome in the batch with it.
@@ -609,7 +609,7 @@ def _parse_retry_after(value: str) -> float | None:
     return (parsed - datetime.now(tz=UTC)).total_seconds()
 
 
-def _first_location(headers: httpx.Headers) -> str | None:
+def _first_location(headers: httpx2.Headers) -> str | None:
     """Return the first ``Location`` header value, or None if there is none.
 
     ``headers.get("Location")`` concatenates repeated headers with ``", "``,
@@ -623,8 +623,8 @@ def _first_location(headers: httpx.Headers) -> str | None:
 
     Mirrored by the intersphinx cache's hop loop rather than shared through
     `ook.domain.redirects`, for the same reason `_join_redirect_url` is: that
-    module holds redirect *policy* and would have to take an httpx dependency
-    into the domain layer to hold a helper over ``httpx.Headers``.
+    module holds redirect *policy* and would have to take an httpx2 dependency
+    into the domain layer to hold a helper over ``httpx2.Headers``.
     """
     values = headers.get_list("Location")
     return values[0] if values else None
@@ -633,15 +633,15 @@ def _first_location(headers: httpx.Headers) -> str | None:
 def _join_redirect_url(current_url: str, location: str) -> str:
     """Resolve a redirect's ``Location`` against the hop that sent it.
 
-    httpx builds a redirect request for every 3xx carrying a
+    httpx2 builds a redirect request for every 3xx carrying a
     ``Location``, even with ``follow_redirects=False``, and reports a
-    ``Location`` it cannot parse as an ``httpx.RemoteProtocolError``
+    ``Location`` it cannot parse as an ``httpx2.RemoteProtocolError``
     before the response is ever returned — so in practice this join only
-    sees targets httpx has already accepted. This conversion is the
+    sees targets httpx2 has already accepted. This conversion is the
     backstop for the residue (a relative target that overflows the URL
-    length limit only once joined) and for that httpx behavior changing.
-    Neither ``httpx.InvalidURL`` nor ``UnicodeError`` is an
-    ``httpx.HTTPError``, so an unconverted join failure would leave
+    length limit only once joined) and for that httpx2 behavior changing.
+    Neither ``httpx2.InvalidURL`` nor ``UnicodeError`` is an
+    ``httpx2.HTTPError``, so an unconverted join failure would leave
     `UrlChecker.check` to classify a raw transport-library error, or —
     for the ``UnicodeError`` — not classify it at all.
 
@@ -655,8 +655,8 @@ def _join_redirect_url(current_url: str, location: str) -> str:
         Raised when the ``Location`` cannot be resolved to a valid URL.
     """
     try:
-        return str(httpx.URL(current_url).join(location))
-    except (httpx.InvalidURL, UnicodeError) as e:
+        return str(httpx2.URL(current_url).join(location))
+    except (httpx2.InvalidURL, UnicodeError) as e:
         raise _InvalidRedirectError(_malformed_redirect_detail(e)) from e
 
 

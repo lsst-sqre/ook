@@ -16,7 +16,7 @@ outbound fetch of a URL Ook did not choose itself. It has three layers:
 
 **No service rewrites a URL host to an IP.** The request URL keeps its
 hostname, so TLS SNI and certificate verification use the hostname, and
-httpcore's connection pool, keyed on ``(scheme, host, port)``, reuses a
+httpcore2's connection pool, keyed on ``(scheme, host, port)``, reuses a
 connection only for the same hostname. Pinning by rewriting the URL host
 instead keys the pool by IP, so on a CDN serving several hostnames from one
 address a request for one hostname rides a connection opened for another,

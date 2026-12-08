@@ -40,7 +40,7 @@ it.
 MAX_PERMANENT_REDIRECT_URL_LENGTH = 2048
 """Longest resolved URL that may be echoed in the permanent-redirect header.
 
-The value is upstream-controlled and stored unbounded, while httpx only
+The value is upstream-controlled and stored unbounded, while httpx2 only
 caps a URL at 65,535 characters — far beyond the header buffers of a
 typical ingress (ingress-nginx defaults to a 4k/8k ``proxy_buffer_size``).
 A multi-kilobyte header would turn every cache hit for that row into an

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from algoliasearch.search_client import SearchClient
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from structlog.stdlib import BoundLogger
 
 from ..config import config

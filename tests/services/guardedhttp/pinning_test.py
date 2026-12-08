@@ -81,7 +81,7 @@ def test_pin_matches_host_however_spelled(
     pinned_as: str, looked_up_as: str
 ) -> None:
     """A pin made with the caller's spelling of a host is found under the
-    spelling httpcore hands the backend (IDNA-encoded, unbracketed), and
+    spelling httpcore2 hands the backend (IDNA-encoded, unbracketed), and
     vice versa.
     """
     with pinned_to(pinned_as, PUBLIC_IP):

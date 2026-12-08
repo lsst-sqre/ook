@@ -21,7 +21,7 @@ import pytest
 import structlog
 from faststream.kafka import KafkaBroker
 from faststream_fastapi import FastStreamAPI
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.database import create_database_engine
 
 from ook.config import config
