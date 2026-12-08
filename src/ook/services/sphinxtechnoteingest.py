@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from io import StringIO
 
 import yaml
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from structlog.stdlib import BoundLogger
 
 from ook.domain.algoliarecord import (

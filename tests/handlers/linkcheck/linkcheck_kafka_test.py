@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 import structlog
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.database import create_async_session, create_database_engine
 
 from ook.config import config

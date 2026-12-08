@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
-import httpx
+import httpx2
 import pytest
 import structlog
 from safir.database import create_async_session, create_database_engine
@@ -50,7 +50,7 @@ async def _resolve_public(host: str) -> Sequence[str]:
 
 def make_service(
     factory: Factory,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     *,
     resolve_host: HostResolver = _resolve_public,
     store: LinkCheckStore | None = None,
@@ -102,10 +102,10 @@ async def _commit_url_state(state: LinkState) -> None:
 
 
 def mock_transport(
-    handler: Callable[[httpx.Request], httpx.Response],
-) -> httpx.MockTransport:
-    """Wrap a request handler as an httpx transport."""
-    return httpx.MockTransport(handler)
+    handler: Callable[[httpx2.Request], httpx2.Response],
+) -> httpx2.MockTransport:
+    """Wrap a request handler as an httpx2 transport."""
+    return httpx2.MockTransport(handler)
 
 
 @pytest.mark.asyncio
@@ -117,10 +117,10 @@ async def test_execute_check_completes_with_ok_result(
     visible in the check report.
     """
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         async with factory.db_session.begin():
             submission = await service.submit_check(
@@ -153,10 +153,10 @@ async def test_execute_check_never_ok_failure_is_broken(
     with the failure bookkeeping persisted.
     """
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(404)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -211,10 +211,10 @@ async def test_execute_check_unresolvable_host_preserves_the_batch(
             )
         return [PUBLIC_IP]
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc, resolve_host=resolve_host)
         async with factory.db_session.begin():
             submission = await service.submit_check(
@@ -250,13 +250,13 @@ async def test_execute_check_bot_blocked_is_blocked(
     """
     last_ok = datetime.now(tz=UTC).replace(microsecond=0) - timedelta(hours=25)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
             403,
             headers={"server": "cloudflare", "cf-mitigated": "block"},
         )
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -311,10 +311,10 @@ async def test_execute_check_transient_server_error_is_blocked(
     """
     last_ok = datetime.now(tz=UTC).replace(microsecond=0) - timedelta(hours=25)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(503)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -368,12 +368,12 @@ async def test_execute_check_previously_ok_failure_bookkeeping(
     """
     last_ok = datetime.now(tz=UTC).replace(microsecond=0) - timedelta(hours=25)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         # A genuine 500 (not a transient 429/503) so the failing→broken
         # ladder applies; transient conditions are covered separately.
-        return httpx.Response(500)
+        return httpx2.Response(500)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -423,14 +423,14 @@ async def test_execute_check_persists_redirect_metadata(
     with the redirect metadata persisted.
     """
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/old":
-            return httpx.Response(
+            return httpx2.Response(
                 301, headers={"Location": "https://example.com/new"}
             )
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         async with factory.db_session.begin():
             submission = await service.submit_check(
@@ -461,11 +461,11 @@ async def test_execute_check_skips_fresh_urls(factory: Factory) -> None:
     now = datetime.now(tz=UTC).replace(microsecond=0)
     fetched_paths: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         fetched_paths.append(request.url.path)
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -513,10 +513,10 @@ async def test_submit_check_all_fresh_completes_immediately(
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -560,10 +560,10 @@ async def test_execute_unknown_check_is_noop(factory: Factory) -> None:
     at-least-once delivery of stale execution requests is safe.
     """
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         async with factory.db_session.begin():
             await service.execute_check(123456789)
@@ -580,11 +580,11 @@ async def test_execute_check_redelivery_after_complete_is_noop(
     """
     fetched_paths: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         fetched_paths.append(request.url.path)
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         async with factory.db_session.begin():
             submission = await service.submit_check(
@@ -623,10 +623,10 @@ async def test_execute_recheck_advances_ladder(factory: Factory) -> None:
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(404)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -667,10 +667,10 @@ async def test_execute_recheck_heals_broken_url(factory: Factory) -> None:
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -709,10 +709,10 @@ async def test_execute_recheck_unknown_ids_is_noop(factory: Factory) -> None:
     at-least-once delivery of stale recheck requests is safe.
     """
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         async with factory.db_session.begin():
             await service.execute_recheck([123456789, 987654321])
@@ -725,10 +725,10 @@ async def test_execute_recheck_skips_fresh_urls(factory: Factory) -> None:
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -757,10 +757,10 @@ async def test_execute_recheck_force_rechecks_not_due_url(
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -797,10 +797,10 @@ async def test_execute_recheck_force_keeps_still_blocked_schedule(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     date_next_check = now + timedelta(hours=6)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(421)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(421)
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -839,10 +839,10 @@ async def test_list_forced_recheck_urls(factory: Factory) -> None:
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -892,10 +892,10 @@ async def test_list_forced_recheck_urls_excludes_healthy(
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -935,10 +935,10 @@ async def test_list_due_recheck_urls_referenced_only(
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -1002,10 +1002,10 @@ async def test_contribution_rejects_url_a_concurrent_check_resolved(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     url = "https://example.com/guarded"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         store = factory.create_linkcheck_store()
         service = make_service(factory, hc, store=store)
         async with factory.db_session.begin():
@@ -1085,10 +1085,10 @@ async def test_contributed_success_resolves_unreachable_broken_url(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     url = "https://example.com/unreachable"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -1149,10 +1149,10 @@ async def test_contributed_failure_extends_unreachable_broken_streak(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     url = "https://example.com/unreachable"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -1215,10 +1215,10 @@ async def test_contribution_to_broken_url_with_a_response_is_rejected(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     url = "https://example.com/gone"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -1274,10 +1274,10 @@ async def test_contribution_to_failing_url_is_rejected(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     url = "https://example.com/flaky"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -1333,10 +1333,10 @@ async def test_contribution_to_never_checked_member_is_rejected(
     now = datetime.now(tz=UTC).replace(microsecond=0)
     url = "https://example.com/unchecked"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():
@@ -1374,10 +1374,10 @@ async def test_purge_expired_records(factory: Factory) -> None:
     """
     now = datetime.now(tz=UTC).replace(microsecond=0)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("No HTTP request expected")
 
-    async with httpx.AsyncClient(transport=mock_transport(handler)) as hc:
+    async with httpx2.AsyncClient(transport=mock_transport(handler)) as hc:
         service = make_service(factory, hc)
         store = factory.create_linkcheck_store()
         async with factory.db_session.begin():

@@ -7,9 +7,9 @@ import time
 from datetime import timedelta
 from typing import Any
 
-import httpx
+import httpx2
 import jwt
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from jwt import PyJWK, PyJWKSet
 from structlog.stdlib import BoundLogger
 
@@ -317,7 +317,7 @@ class GitHubOidcVerifier:
             )
             response.raise_for_status()
             jwks = _parse_jwks(response)
-        except (httpx.HTTPError, TypeError, ValueError, jwt.PyJWTError) as e:
+        except (httpx2.HTTPError, TypeError, ValueError, jwt.PyJWTError) as e:
             return self._fall_back_to_stale(e)
         self._jwks = jwks
         self._jwks_fetched_at = time.monotonic()
@@ -370,7 +370,7 @@ class GitHubOidcVerifier:
         return elapsed < self._kid_miss_cooldown
 
 
-def _parse_jwks(response: httpx.Response) -> PyJWKSet:
+def _parse_jwks(response: httpx2.Response) -> PyJWKSet:
     """Parse a JWKS response body into a key set.
 
     Raises

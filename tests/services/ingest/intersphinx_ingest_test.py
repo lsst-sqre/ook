@@ -161,10 +161,10 @@ async def _delete_source(factory: Factory, source_id: int) -> None:
 
 
 def _serve_inventory(
-    respx_mock: respx.Router, url: str, content: bytes
+    httpx2_mock: respx.Router, url: str, content: bytes
 ) -> respx.Route:
     """Serve an inventory payload from a mocked origin."""
-    return respx_mock.get(url).mock(
+    return httpx2_mock.get(url).mock(
         return_value=Response(
             200,
             content=content,
@@ -311,7 +311,7 @@ async def _wait_until(
 
 
 def _delete_source_while_serving(
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     url: str,
     content: bytes,
     *,
@@ -338,11 +338,11 @@ def _delete_source_while_serving(
             headers={"Content-Type": "application/octet-stream"},
         )
 
-    return respx_mock.get(url).mock(side_effect=handler)
+    return httpx2_mock.get(url).mock(side_effect=handler)
 
 
 def _repoint_source_while_serving(
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     url: str,
     content: bytes,
     *,
@@ -371,7 +371,7 @@ def _repoint_source_while_serving(
             headers={"Content-Type": "application/octet-stream"},
         )
 
-    return respx_mock.get(url).mock(side_effect=handler)
+    return httpx2_mock.get(url).mock(side_effect=handler)
 
 
 MISSING_ENTITY_ID = -1
@@ -548,10 +548,10 @@ def test_every_modelled_domain_has_a_link_type() -> None:
 
 @pytest.mark.asyncio
 async def test_ingest_populates_entities_and_links(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """An ingest run stores each object with its hierarchy and its link."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -586,10 +586,10 @@ async def test_ingest_populates_entities_and_links(
 
 @pytest.mark.asyncio
 async def test_ingest_records_success_on_the_registry_row(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A successful ingest stamps its outcome on the source's registration."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -607,7 +607,7 @@ async def test_ingest_records_success_on_the_registry_row(
 
 @pytest.mark.asyncio
 async def test_a_full_reingest_is_idempotent(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Replacing a site's links a second time leaves one link per object.
 
@@ -618,7 +618,7 @@ async def test_a_full_reingest_is_idempotent(
     replace a republished site, a recovered failure, and a retitle all end
     up running.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -641,7 +641,7 @@ async def test_a_full_reingest_is_idempotent(
 
 @pytest.mark.asyncio
 async def test_a_reingest_converges_on_what_the_site_documents_now(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Ingesting A then B leaves what ingesting B alone would leave.
 
@@ -650,7 +650,7 @@ async def test_a_reingest_converges_on_what_the_site_documents_now(
     inventory survives into the answer -- not the module whose page it
     dropped, and not the nesting that module used to provide.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -658,7 +658,7 @@ async def test_a_reingest_converges_on_what_the_site_documents_now(
     await service.ingest_sources()
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, NARROWED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, NARROWED_INVENTORY)
     await service.ingest_sources()
     after_history = await _stored_python_domain(factory)
 
@@ -675,7 +675,7 @@ async def test_a_reingest_converges_on_what_the_site_documents_now(
 
 @pytest.mark.asyncio
 async def test_a_dropped_module_unnests_the_classes_it_held(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A module the only site documenting it drops takes no classes with it.
 
@@ -683,13 +683,13 @@ async def test_a_dropped_module_unnests_the_classes_it_held(
     because the module that contained it is not documented anywhere any
     more and containment says a documented object holds this one.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, NARROWED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, NARROWED_INVENTORY)
 
     summary = await service.ingest_sources()
 
@@ -704,14 +704,14 @@ async def test_a_dropped_module_unnests_the_classes_it_held(
 
 @pytest.mark.asyncio
 async def test_every_stored_entity_has_a_link(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """No ingest leaves behind an object no site documents.
 
     What the API's 404-or-links promise rests on: there is no third state
     for an endpoint to answer with.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, NARROWED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, NARROWED_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
 
     await factory.create_intersphinx_ingest_service().ingest_sources()
@@ -723,7 +723,7 @@ async def test_every_stored_entity_has_a_link(
 
 @pytest.mark.asyncio
 async def test_a_class_nests_under_a_module_another_site_documents(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Containment crosses sites, because entities are shared by name.
 
@@ -732,12 +732,12 @@ async def test_a_class_nests_under_a_module_another_site_documents(
     class's from the other.
     """
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         INVENTORY_URL,
         _inventory([("shared.mod", "module", "api.html#module-shared.mod")]),
     )
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory(
             [("shared.mod.Thing", "class", "api.html#shared.mod.Thing")]
@@ -757,7 +757,7 @@ async def test_a_class_nests_under_a_module_another_site_documents(
 
 @pytest.mark.asyncio
 async def test_deleting_a_site_unnests_another_sites_classes(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Deregistering the site that documented a module unnests it at once.
 
@@ -766,12 +766,12 @@ async def test_deleting_a_site_unnests_another_sites_classes(
     is no longer ingesting.
     """
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         INVENTORY_URL,
         _inventory([("shared.mod", "module", "api.html#module-shared.mod")]),
     )
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory(
             [("shared.mod.Thing", "class", "api.html#shared.mod.Thing")]
@@ -794,7 +794,7 @@ async def test_deleting_a_site_unnests_another_sites_classes(
 
 @pytest.mark.asyncio
 async def test_a_site_that_stops_documenting_a_module_unnests_it(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """The same unnesting when the site stays registered but stops publishing.
 
@@ -802,12 +802,12 @@ async def test_a_site_that_stops_documenting_a_module_unnests_it(
     different paths; the state itself is decided by the same rule.
     """
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         INVENTORY_URL,
         _inventory([("shared.mod", "module", "api.html#module-shared.mod")]),
     )
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory(
             [("shared.mod.Thing", "class", "api.html#shared.mod.Thing")]
@@ -820,7 +820,7 @@ async def test_a_site_that_stops_documenting_a_module_unnests_it(
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         INVENTORY_URL,
         _inventory([("elsewhere", "module", "api.html#module-elsewhere")]),
     )
@@ -836,10 +836,10 @@ async def test_a_site_that_stops_documenting_a_module_unnests_it(
 
 @pytest.mark.asyncio
 async def test_deleting_the_last_source_empties_the_domain(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Nothing is documented once the last registration goes."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -852,7 +852,7 @@ async def test_deleting_the_last_source_empties_the_domain(
 
 @pytest.mark.asyncio
 async def test_reingest_skips_an_unchanged_inventory(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A second ingest of the same bytes reports that it did nothing.
 
@@ -861,7 +861,7 @@ async def test_reingest_skips_an_unchanged_inventory(
     themselves is work with no result -- so the run says so instead, with
     the counts of what it wrote, which is nothing.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -879,10 +879,10 @@ async def test_reingest_skips_an_unchanged_inventory(
 
 @pytest.mark.asyncio
 async def test_a_skipped_source_keeps_the_rows_it_already_had(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Skipping an unchanged inventory writes no entity or link rows."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -897,7 +897,7 @@ async def test_a_skipped_source_keeps_the_rows_it_already_had(
 
 @pytest.mark.asyncio
 async def test_a_skipped_source_is_still_stamped_as_ingested(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A skipped source was visited, so its registration says when.
 
@@ -905,7 +905,7 @@ async def test_a_skipped_source_is_still_stamped_as_ingested(
     run that recognized the inventory answered as much as one that replaced
     every link from it.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -924,17 +924,17 @@ async def test_a_skipped_source_is_still_stamped_as_ingested(
 
 @pytest.mark.asyncio
 async def test_a_changed_inventory_is_reingested(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A site that republished is read in full, not recognized."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         INVENTORY_URL,
         _inventory(
             [
@@ -954,7 +954,7 @@ async def test_a_changed_inventory_is_reingested(
 
 @pytest.mark.asyncio
 async def test_a_failed_ingest_forces_the_next_one_to_do_the_work(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A source recovering from a failure is re-ingested, not recognized.
 
@@ -963,17 +963,17 @@ async def test_a_failed_ingest_forces_the_next_one_to_do_the_work(
     operator is watching, and skipping it on a digest match would leave the
     site's recovery unproven.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
     assert (await service.ingest_sources()).failed == 1
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
 
     summary = await service.ingest_sources()
 
@@ -984,7 +984,7 @@ async def test_a_failed_ingest_forces_the_next_one_to_do_the_work(
 
 @pytest.mark.asyncio
 async def test_a_retitled_source_is_reingested(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Renaming a site rebuilds its links even though it did not republish.
 
@@ -992,7 +992,7 @@ async def test_a_retitled_source_is_reingested(
     ``collection_title``, so the stored links stop describing the site the
     moment it is retitled.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1016,7 +1016,7 @@ async def test_a_retitled_source_is_reingested(
 
 @pytest.mark.asyncio
 async def test_a_sweep_of_skipped_sources_prunes_an_orphan_the_store_left(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """The sweep's own pass collects an entity no source's links keep alive.
 
@@ -1028,9 +1028,9 @@ async def test_a_sweep_of_skipped_sources_prunes_an_orphan_the_store_left(
     is that a run which replaces nothing still collects such an entity,
     however it came to be there.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory([("other.Thing", "class", "api.html#other.Thing")]),
     )
@@ -1054,7 +1054,7 @@ async def test_a_sweep_of_skipped_sources_prunes_an_orphan_the_store_left(
 
 @pytest.mark.asyncio
 async def test_a_sweep_of_skipped_sources_recomputes_stale_containment(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """The sweep's own pass rewrites containment no source's ingest would.
 
@@ -1066,7 +1066,7 @@ async def test_a_sweep_of_skipped_sources_recomputes_stale_containment(
     pass is what makes that decision true, and it is the half of the pass
     ``sweep_pruned_count`` does not count.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -1087,14 +1087,14 @@ async def test_a_sweep_of_skipped_sources_recomputes_stale_containment(
 
 @pytest.mark.asyncio
 async def test_ingest_source_url_skips_an_unchanged_inventory(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Naming one source revalidates it, then still recognizes its bytes.
 
     The manual trigger buys a fresh read of the site; what it does not buy
     is rewriting links the fresh read proved identical.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -1107,12 +1107,12 @@ async def test_ingest_source_url_skips_an_unchanged_inventory(
 
 @pytest.mark.asyncio
 async def test_a_failing_source_is_recorded_and_the_run_continues(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A source whose fetch fails keeps its links and does not stop the run."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory([("other.Thing", "class", "api.html#other.Thing")]),
     )
@@ -1125,7 +1125,7 @@ async def test_a_failing_source_is_recorded_and_the_run_continues(
     # The first site's origin starts failing, with no cached copy to fall
     # back on.
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
     await _register_source(factory, url=OTHER_INVENTORY_URL, title="B docs")
 
     summary = await service.ingest_sources()
@@ -1158,10 +1158,10 @@ async def test_a_failing_source_is_recorded_and_the_run_continues(
 
 @pytest.mark.asyncio
 async def test_a_disabled_source_is_skipped(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A sweep visits only the sources an operator enabled."""
-    route = _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    route = _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(
         factory, url=INVENTORY_URL, title="A docs", enabled=False
     )
@@ -1176,12 +1176,12 @@ async def test_a_disabled_source_is_skipped(
 
 @pytest.mark.asyncio
 async def test_ingest_source_url_ingests_only_that_source(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Naming one source's URL leaves every other source untouched."""
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     other_route = _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory([("other.Thing", "class", "api.html#other.Thing")]),
     )
@@ -1200,7 +1200,7 @@ async def test_ingest_source_url_ingests_only_that_source(
 
 @pytest.mark.asyncio
 async def test_ingest_source_url_ingests_a_disabled_source(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Naming a source is the more specific instruction than its flag.
 
@@ -1208,7 +1208,7 @@ async def test_ingest_source_url_ingests_a_disabled_source(
     is not running a sweep, and this is the only way to try a registration
     out before turning it on.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(
         factory, url=INVENTORY_URL, title="A docs", enabled=False
     )
@@ -1232,10 +1232,10 @@ async def test_ingest_source_url_rejects_an_unregistered_url(
 
 @pytest.mark.asyncio
 async def test_an_unparseable_inventory_is_a_recorded_failure(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Bytes that are not an inventory fail the source, not the run."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=b"not an objects.inv at all")
     )
     source_id = await _register_source(
@@ -1277,10 +1277,10 @@ NON_ASCII_ROLE_INVENTORY = _inventory(
 
 @pytest.mark.asyncio
 async def test_an_object_with_an_unservable_role_costs_only_itself(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """One odd object is skipped, named in a warning, and nothing else."""
-    _serve_inventory(respx_mock, INVENTORY_URL, NON_ASCII_ROLE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, NON_ASCII_ROLE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1334,14 +1334,14 @@ async def _age_cached_inventory(factory: Factory, url: str) -> None:
 
 @pytest.mark.asyncio
 async def test_a_sweep_revalidates_a_stale_inventory(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A sweep revalidates a cached inventory that has aged out.
 
     Ingest owns the freshness of its own sources rather than depending on
     the cache-warming refresh job having run first.
     """
-    route = _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    route = _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -1355,10 +1355,10 @@ async def test_a_sweep_revalidates_a_stale_inventory(
 
 @pytest.mark.asyncio
 async def test_a_sweep_leaves_a_fresh_inventory_alone(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A sweep costs no upstream request for an inventory inside the TTL."""
-    route = _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    route = _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -1371,14 +1371,14 @@ async def test_a_sweep_leaves_a_fresh_inventory_alone(
 
 @pytest.mark.asyncio
 async def test_ingest_source_url_revalidates_a_fresh_inventory(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Naming one source revalidates it however fresh the cached copy is.
 
     This is the try-it-out path an operator reaches for after a site
     republishes, so it parses what the site publishes now.
     """
-    route = _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    route = _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
@@ -1391,7 +1391,7 @@ async def test_ingest_source_url_revalidates_a_fresh_inventory(
 
 @pytest.mark.asyncio
 async def test_a_source_ingested_from_an_unrevalidated_copy_says_so(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A site whose origin is down is ingested from the copy Ook holds.
 
@@ -1399,12 +1399,12 @@ async def test_a_source_ingested_from_an_unrevalidated_copy_says_so(
     reports that the inventory could not be revalidated, which is the only
     way an operator can tell the run apart from one that read the site.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
     service = factory.create_intersphinx_ingest_service()
     await service.ingest_sources()
     await _age_cached_inventory(factory, INVENTORY_URL)
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
 
     summary = await service.ingest_sources()
 
@@ -1416,10 +1416,10 @@ async def test_a_source_ingested_from_an_unrevalidated_copy_says_so(
 
 @pytest.mark.asyncio
 async def test_a_failed_source_reports_no_cache_status(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A source served no inventory at all has no freshness to report."""
-    respx_mock.get(INVENTORY_URL).mock(return_value=Response(503))
+    httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(503))
     await _register_source(factory, url=INVENTORY_URL, title="A docs")
 
     summary = (
@@ -1433,7 +1433,7 @@ async def test_a_failed_source_reports_no_cache_status(
 
 @pytest.mark.asyncio
 async def test_ingest_waits_for_a_concurrent_registration_write(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """An ingest fetches without the lock, then queues behind the row's writer.
 
@@ -1452,7 +1452,7 @@ async def test_ingest_waits_for_a_concurrent_registration_write(
     it, so an ingest that never locked the registration would sail past this
     and write links titled from the row it was handed.
     """
-    route = _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    route = _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="Old title"
     )
@@ -1487,16 +1487,16 @@ async def test_ingest_waits_for_a_concurrent_registration_write(
 
 @pytest.mark.asyncio
 async def test_a_held_lock_does_not_block_another_source(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """One site's ingest does not wait on another site's.
 
     The registration row is the lock key precisely so that the sweep is not
     reduced to one site at a time by a lock the whole registry shares.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory([("other.Thing", "class", "api.html#other.Thing")]),
     )
@@ -1530,7 +1530,7 @@ async def test_a_held_lock_does_not_block_another_source(
 async def test_a_cache_read_does_not_wait_on_a_first_ingest(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A site's first ingest does not hold its cache row against a reader.
@@ -1543,7 +1543,7 @@ async def test_a_cache_read_does_not_wait_on_a_first_ingest(
     do with. Committing the fetch before the lock is taken is what frees it,
     and is why the reader sees a hit rather than missing again.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1579,7 +1579,7 @@ async def test_a_cache_read_does_not_wait_on_a_first_ingest(
 async def test_a_cache_read_does_not_wait_on_a_reingest(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An ingest served from the cache does not hold the row it bumped.
@@ -1591,7 +1591,7 @@ async def test_a_cache_read_does_not_wait_on_a_reingest(
     for the same inventory takes the same bump, and would wait out the whole
     write for a stamp neither of them needs held.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1633,7 +1633,7 @@ async def test_a_cache_read_does_not_wait_on_a_reingest(
 async def test_concurrent_ingests_leave_one_link_per_entity(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Two ingests of one site racing each other write one link per object.
 
@@ -1641,7 +1641,7 @@ async def test_concurrent_ingests_leave_one_link_per_entity(
     together with nothing between them would each delete only what the other
     had already replaced -- leaving the site documenting every object twice.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, PACKAGE_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1662,7 +1662,7 @@ async def test_concurrent_ingests_leave_one_link_per_entity(
 
 
 async def _ingest_two_sites_documenting_one_object(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> tuple[int, int]:
     """Register and ingest two sites, one of which documents ``shared``.
 
@@ -1675,8 +1675,8 @@ async def _ingest_two_sites_documenting_one_object(
     tuple of int
         The two registrations' IDs, site A's first.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
-    _serve_inventory(respx_mock, OTHER_INVENTORY_URL, SHARED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, OTHER_INVENTORY_URL, SHARED_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1687,13 +1687,15 @@ async def _ingest_two_sites_documenting_one_object(
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
     await _expire_cached_inventory(factory, OTHER_INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
     return source_id, other_id
 
 
 @pytest.mark.asyncio
 async def test_a_write_failure_costs_one_source_and_not_the_run(
-    factory: Factory, respx_mock: respx.Router, monkeypatch: pytest.MonkeyPatch
+    factory: Factory,
+    httpx2_mock: respx.Router,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refused write keeps the site's old links and does not stop the run.
 
@@ -1706,9 +1708,9 @@ async def test_a_write_failure_costs_one_source_and_not_the_run(
     curated wording rather than in the driver's SQL, and the sources after
     it are ingested, which an escaping exception would take with it.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
     _serve_inventory(
-        respx_mock,
+        httpx2_mock,
         OTHER_INVENTORY_URL,
         _inventory([("other.Thing", "class", "api.html#other.Thing")]),
     )
@@ -1722,7 +1724,7 @@ async def test_a_write_failure_costs_one_source_and_not_the_run(
     # The site now documents a second object, and the write that would
     # store it is the one the database refuses.
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
     _link_to_a_missing_entity(monkeypatch, source_id=source_id)
 
     summary = await service.ingest_sources()
@@ -1756,7 +1758,7 @@ async def test_a_write_failure_costs_one_source_and_not_the_run(
 async def test_a_refused_write_stamps_nothing_on_a_deregistered_source(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refused write whose site is deregistered before its stamp is a no-op.
@@ -1768,7 +1770,7 @@ async def test_a_refused_write_stamps_nothing_on_a_deregistered_source(
     registered any more, and the run is told there is no outcome to report
     rather than one more failure.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1798,7 +1800,7 @@ async def test_a_refused_write_stamps_nothing_on_a_deregistered_source(
 async def test_a_refused_write_stamps_nothing_on_a_repointed_source(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refused write whose site is repointed before its stamp is a no-op.
@@ -1811,7 +1813,7 @@ async def test_a_refused_write_stamps_nothing_on_a_repointed_source(
     ingest having failed -- which never happened, and which would be the
     only thing the sources API said about a site nothing has yet read.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1850,7 +1852,7 @@ async def test_a_refused_write_stamps_nothing_on_a_repointed_source(
 async def test_a_refused_write_does_not_stamp_over_a_newer_ingest(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refused write leaves a row another ingest has since described alone.
@@ -1865,7 +1867,7 @@ async def test_a_refused_write_does_not_stamp_over_a_newer_ingest(
     ingest that last wrote it; this attempt still comes back a failure, so
     the run counts what it actually did.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1875,7 +1877,7 @@ async def test_a_refused_write_does_not_stamp_over_a_newer_ingest(
     # The site now documents a second object, and the write that would
     # store it is refused -- but only for the ingest that gets there first.
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
     _link_to_a_missing_entity(monkeypatch, source_id=source_id, once=True)
     source = await _get_source(factory, source_id)
 
@@ -1916,7 +1918,7 @@ async def test_a_refused_write_does_not_stamp_over_a_newer_ingest(
 async def test_a_refused_write_reads_a_newer_ingest_off_a_slow_clock(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A concurrent ingest is recognized however its host's clock is set.
@@ -1930,7 +1932,7 @@ async def test_a_refused_write_reads_a_newer_ingest_off_a_slow_clock(
     lock is the comparison that has no clock in it: the row moved, whatever
     either host thinks the time is.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -1938,7 +1940,7 @@ async def test_a_refused_write_reads_a_newer_ingest_off_a_slow_clock(
     assert await service.ingest_source(await _get_source(factory, source_id))
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
     _link_to_a_missing_entity(monkeypatch, source_id=source_id, once=True)
     source = await _get_source(factory, source_id)
 
@@ -1989,7 +1991,7 @@ async def test_a_refused_write_reads_a_newer_ingest_off_a_slow_clock(
 @pytest.mark.asyncio
 async def test_a_refused_write_stamps_a_row_no_other_ingest_touched(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refused write stamps its failure on the row it locked, unmoved.
@@ -2002,7 +2004,7 @@ async def test_a_refused_write_stamps_a_row_no_other_ingest_touched(
     be written, because nothing else is going to write it and a row left
     saying ``success`` describes links this ingest never stored.
     """
-    _serve_inventory(respx_mock, INVENTORY_URL, A_ONLY_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_ONLY_INVENTORY)
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
@@ -2020,7 +2022,7 @@ async def test_a_refused_write_stamps_a_row_no_other_ingest_touched(
         )
 
     await _expire_cached_inventory(factory, INVENTORY_URL)
-    _serve_inventory(respx_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
+    _serve_inventory(httpx2_mock, INVENTORY_URL, A_AND_SHARED_INVENTORY)
     _link_to_a_missing_entity(monkeypatch, source_id=source_id)
 
     refused = await service.ingest_source(
@@ -2045,7 +2047,7 @@ async def test_a_refused_write_stamps_a_row_no_other_ingest_touched(
 async def test_a_deregistration_cannot_prune_an_entity_an_ingest_linked(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Deregistering one site keeps the links another site just committed.
@@ -2062,7 +2064,7 @@ async def test_a_deregistration_cannot_prune_an_entity_an_ingest_linked(
     recognizes those bytes and rewrites nothing.
     """
     source_id, other_id = await _ingest_two_sites_documenting_one_object(
-        factory, respx_mock
+        factory, httpx2_mock
     )
     source = await _get_source(factory, source_id)
     written, release = _pause_after_link_replace(
@@ -2101,7 +2103,7 @@ async def test_a_deregistration_cannot_prune_an_entity_an_ingest_linked(
 async def test_an_ingest_cannot_prune_an_entity_another_ingest_linked(
     factory: Factory,
     database_engine: AsyncEngine,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Two sites' ingests racing keep the links each of them wrote.
@@ -2117,10 +2119,10 @@ async def test_an_ingest_cannot_prune_an_entity_another_ingest_linked(
     serializes the writes must be taken after the inventory is in hand.
     """
     source_id, other_id = await _ingest_two_sites_documenting_one_object(
-        factory, respx_mock
+        factory, httpx2_mock
     )
     other_route = _serve_inventory(
-        respx_mock, OTHER_INVENTORY_URL, B_ONLY_INVENTORY
+        httpx2_mock, OTHER_INVENTORY_URL, B_ONLY_INVENTORY
     )
     # respx keys a route by its pattern, so this one already carries the
     # setup ingest's call; the fetch under test is the next one.
@@ -2161,7 +2163,7 @@ async def test_an_ingest_cannot_prune_an_entity_another_ingest_linked(
 
 @pytest.mark.asyncio
 async def test_a_source_deleted_mid_fetch_is_skipped(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A registration deleted while its inventory was in flight is not revived.
 
@@ -2175,7 +2177,7 @@ async def test_a_source_deleted_mid_fetch_is_skipped(
     )
     async with _second_session() as deleter:
         _delete_source_while_serving(
-            respx_mock,
+            httpx2_mock,
             INVENTORY_URL,
             PACKAGE_INVENTORY,
             session=deleter,
@@ -2195,7 +2197,7 @@ async def test_a_source_deleted_mid_fetch_is_skipped(
 
 @pytest.mark.asyncio
 async def test_ingest_source_url_reports_a_source_deleted_mid_fetch(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Naming a source that is deleted mid-ingest answers as unregistered.
 
@@ -2208,7 +2210,7 @@ async def test_ingest_source_url_reports_a_source_deleted_mid_fetch(
     )
     async with _second_session() as deleter:
         _delete_source_while_serving(
-            respx_mock,
+            httpx2_mock,
             INVENTORY_URL,
             PACKAGE_INVENTORY,
             session=deleter,
@@ -2225,7 +2227,7 @@ async def test_ingest_source_url_reports_a_source_deleted_mid_fetch(
 
 @pytest.mark.asyncio
 async def test_a_source_repointed_mid_fetch_is_skipped(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A registration repointed mid-fetch has no links written for it.
 
@@ -2240,7 +2242,7 @@ async def test_a_source_repointed_mid_fetch_is_skipped(
     )
     async with _second_session() as repointer:
         _repoint_source_while_serving(
-            respx_mock,
+            httpx2_mock,
             INVENTORY_URL,
             PACKAGE_INVENTORY,
             session=repointer,
@@ -2259,7 +2261,7 @@ async def test_a_source_repointed_mid_fetch_is_skipped(
 
 @pytest.mark.asyncio
 async def test_a_source_repointed_mid_fetch_keeps_no_digest(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """A repointed registration is not stamped with the old URL's digest.
 
@@ -2273,7 +2275,7 @@ async def test_a_source_repointed_mid_fetch_keeps_no_digest(
     )
     async with _second_session() as repointer:
         _repoint_source_while_serving(
-            respx_mock,
+            httpx2_mock,
             INVENTORY_URL,
             PACKAGE_INVENTORY,
             session=repointer,
@@ -2290,7 +2292,7 @@ async def test_a_source_repointed_mid_fetch_keeps_no_digest(
 
 @pytest.mark.asyncio
 async def test_a_repointed_source_is_rebuilt_from_its_new_url(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """The sweep after a mid-fetch repoint reads the site's new URL.
 
@@ -2305,10 +2307,10 @@ async def test_a_repointed_source_is_rebuilt_from_its_new_url(
     source_id = await _register_source(
         factory, url=INVENTORY_URL, title="A docs"
     )
-    _serve_inventory(respx_mock, OTHER_INVENTORY_URL, PACKAGE_INVENTORY)
+    _serve_inventory(httpx2_mock, OTHER_INVENTORY_URL, PACKAGE_INVENTORY)
     async with _second_session() as repointer:
         _repoint_source_while_serving(
-            respx_mock,
+            httpx2_mock,
             INVENTORY_URL,
             PACKAGE_INVENTORY,
             session=repointer,
@@ -2336,7 +2338,7 @@ async def test_a_repointed_source_is_rebuilt_from_its_new_url(
 
 @pytest.mark.asyncio
 async def test_ingest_source_url_reports_a_source_repointed_mid_fetch(
-    factory: Factory, respx_mock: respx.Router
+    factory: Factory, httpx2_mock: respx.Router
 ) -> None:
     """Naming a source repointed mid-ingest answers as unregistered.
 
@@ -2349,7 +2351,7 @@ async def test_ingest_source_url_reports_a_source_repointed_mid_fetch(
     )
     async with _second_session() as repointer:
         _repoint_source_while_serving(
-            respx_mock,
+            httpx2_mock,
             INVENTORY_URL,
             PACKAGE_INVENTORY,
             session=repointer,

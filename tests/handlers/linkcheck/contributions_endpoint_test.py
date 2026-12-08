@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 import respx
 import structlog
-from httpx import AsyncClient, Response
+from httpx import Response
+from httpx2 import AsyncClient
 from safir.database import create_async_session, create_database_engine
 from structlog.testing import capture_logs
 
@@ -181,14 +182,14 @@ def _body(
 @pytest.mark.asyncio
 async def test_contribution_resolves_blocked_url(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contributed success for a blocked member URL runs through the
     status engine, and a subsequent poll of the check reports the URL ok
     with the contributing repository as its provenance.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -221,7 +222,7 @@ async def test_contribution_resolves_blocked_url(
 @pytest.mark.asyncio
 async def test_contribution_resolves_unreachable_broken_url(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contributed success for a member URL Ook recorded broken without
     ever getting a response resolves it and clears the failing streak.
@@ -230,7 +231,7 @@ async def test_contribution_resolves_unreachable_broken_url(
     that did reach the origin settles it.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/unreachable"
     await _seed_unreachable_broken_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -264,14 +265,14 @@ async def test_contribution_resolves_unreachable_broken_url(
 @pytest.mark.asyncio
 async def test_contributed_no_response_extends_unreachable_streak(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contributing client that also got no response is accepted on an
     unreachable broken URL: the result is a plain failure that extends the
     streak and records the vantage point that confirmed it.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/unreachable"
     await _seed_unreachable_broken_url(url)
     check_id, _ = await _submit_check(client, [url])
@@ -298,14 +299,14 @@ async def test_contributed_no_response_extends_unreachable_streak(
 @pytest.mark.asyncio
 async def test_contribution_to_broken_url_with_a_response_is_rejected(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A member URL Ook recorded broken from an HTTP response it did
     receive keeps Ook's own verdict, and the rejection message names the
     status code behind it.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/gone-for-good"
     await _seed_unreachable_broken_url(url, status_code=404, error="HTTP 404")
     check_id, _ = await _submit_check(client, [url])
@@ -331,14 +332,14 @@ async def test_contribution_to_broken_url_with_a_response_is_rejected(
 @pytest.mark.asyncio
 async def test_contributed_permanent_redirect(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contributed success reached through a permanent redirect resolves
     the URL to ``redirected`` and carries the redirect metadata, so the
     source can be updated to the new location.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/moved"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -374,13 +375,13 @@ async def test_contributed_permanent_redirect(
 @pytest.mark.asyncio
 async def test_contributed_failure_advances_the_ladder(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contributed 404 is a confirmed failure: it extends the URL's
     failing streak on the retry ladder exactly as a server check would.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/gone"
     an_hour_ago = datetime.now(tz=UTC).replace(microsecond=0) - timedelta(
         hours=1
@@ -416,14 +417,14 @@ async def test_contributed_failure_advances_the_ladder(
 @pytest.mark.asyncio
 async def test_contributed_403_leaves_the_url_blocked(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contributed 403 is inconclusive, not a confirmed failure: the
     client was blocked in turn, so the URL stays ``blocked`` rather than
     entering the failing-to-broken ladder.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/still-guarded"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -453,14 +454,14 @@ async def test_contributed_403_leaves_the_url_blocked(
 @pytest.mark.asyncio
 async def test_invalid_token_applies_nothing(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A contribution whose id-token fails verification is rejected as a
     whole, located at the token field, with nothing applied.
     """
     published = GitHubOidcSigningKey()
     impostor = GitHubOidcSigningKey(published.kid, key_name="impostor")
-    JwksMock(respx_mock, [published])
+    JwksMock(httpx2_mock, [published])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -485,13 +486,13 @@ async def test_invalid_token_applies_nothing(
 @pytest.mark.asyncio
 async def test_missing_token_is_rejected(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The id-token is required: a contribution without one never reaches
     the status engine.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -514,11 +515,11 @@ async def test_missing_token_is_rejected(
 @pytest.mark.asyncio
 async def test_contribution_to_unknown_check(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Contributing against a check that does not exist is a 404."""
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     unknown_id = serialize_ook_base32_id(123456789)
 
     response = await client.post(
@@ -534,13 +535,13 @@ async def test_contribution_to_unknown_check(
 @pytest.mark.asyncio
 async def test_mixed_batch_partially_applies(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A batch mixing eligible and ineligible entries applies the eligible
     ones and reports the rest individually with their reasons.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     blocked = "https://example.com/guarded"
     resolved = "https://example.com/resolved"
     stranger = "https://example.com/never-submitted"
@@ -593,13 +594,13 @@ async def test_mixed_batch_partially_applies(
 @pytest.mark.asyncio
 async def test_contribution_logs_repository_and_counts(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Applying a batch logs the contributing repository with the accepted
     and rejected counts, so operators can see what CI is contributing.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     blocked = "https://example.com/guarded"
     stranger = "https://example.com/never-submitted"
     await _seed_blocked_url(blocked)
@@ -641,7 +642,7 @@ async def test_contribution_logs_repository_and_counts(
 @pytest.mark.asyncio
 async def test_contributed_result_ages_out_with_the_freshness_ttl(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A contributed result is fresh on the shared freshness TTL exactly as
@@ -649,10 +650,10 @@ async def test_contributed_result_ages_out_with_the_freshness_ttl(
     treats the URL as due once the TTL lapses.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     # A background execution of the re-submitted check would fetch the URL,
     # so mock it rather than leaving the request unrouted.
-    respx_mock.route(host="example.com").mock(return_value=Response(200))
+    httpx2_mock.route(host="example.com").mock(return_value=Response(200))
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, _ = await _submit_check(client, [url])
@@ -692,14 +693,14 @@ async def test_contributed_result_ages_out_with_the_freshness_ttl(
 @pytest.mark.asyncio
 async def test_contribution_is_recorded_with_its_provenance(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Each applied result is persisted as a contribution row carrying the
     attested provenance and the client's own advisory check time, so a
     check's contributed history outlives the URL state it produced.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, _ = await _submit_check(client, [url])
@@ -732,14 +733,14 @@ async def test_contribution_is_recorded_with_its_provenance(
 @pytest.mark.asyncio
 async def test_run_url_round_trips_as_a_string(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The run URL is parsed as a URL on the way in but stays text
     everywhere after: it comes back from the response and the contribution
     row as a normalized string.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, _ = await _submit_check(client, [url])
@@ -764,7 +765,7 @@ async def test_run_url_round_trips_as_a_string(
 @pytest.mark.parametrize("scheme_url", ["javascript:alert(1)", "data:,x"])
 async def test_non_http_run_url_applies_nothing(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     scheme_url: str,
 ) -> None:
     """The advisory run URL is only ever displayed, so it must be a URL a
@@ -772,7 +773,7 @@ async def test_non_http_run_url_applies_nothing(
     with nothing applied.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -807,7 +808,7 @@ async def test_non_http_run_url_applies_nothing(
 )
 async def test_over_length_environment_field_applies_nothing(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     field: str,
     value: str,
 ) -> None:
@@ -816,7 +817,7 @@ async def test_over_length_environment_field_applies_nothing(
     parse time rather than written.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     url = "https://example.com/guarded"
     await _seed_blocked_url(url)
     check_id, location = await _submit_check(client, [url])
@@ -842,7 +843,7 @@ async def test_over_length_environment_field_applies_nothing(
 @pytest.mark.asyncio
 async def test_result_cap_rejected(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A contributed batch is capped by the same per-check URL limit as a
@@ -850,7 +851,7 @@ async def test_result_cap_rejected(
     may send at once.
     """
     key = GitHubOidcSigningKey()
-    JwksMock(respx_mock, [key])
+    JwksMock(httpx2_mock, [key])
     urls = [f"https://example.com/guarded-{i}" for i in range(3)]
     for url in urls:
         await _seed_blocked_url(url)

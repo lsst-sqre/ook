@@ -11,7 +11,7 @@ from __future__ import annotations
 import httpx
 import pytest
 from faststream_fastapi import FastStreamAPI
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from ook.config import config
 from ook.kafkabroker import kafka_broker

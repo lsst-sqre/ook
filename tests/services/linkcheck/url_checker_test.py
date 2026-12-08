@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
 import httpx
+import httpx2
 import pytest
 import respx
 import structlog
@@ -42,7 +43,7 @@ FASTLY_IP = "151.101.192.223"
 
 
 def make_checker(
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     *,
     max_concurrency: int = 10,
     host_interval: float = 0.0,
@@ -95,8 +96,8 @@ def make_checker(
 )
 async def test_unsupported_inputs_never_fetched(
     url: str,
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Non-http(s) schemes and malformed URLs are classified as
     unsupported without any network fetch.
@@ -106,7 +107,7 @@ async def test_unsupported_inputs_never_fetched(
     assert outcome.result is CheckResult.unsupported
     assert outcome.status_code is None
     assert outcome.error is not None
-    assert len(respx_mock.calls) == 0
+    assert len(httpx2_mock.calls) == 0
 
 
 @pytest.mark.asyncio
@@ -124,8 +125,8 @@ async def test_unsupported_inputs_never_fetched(
 )
 async def test_private_ip_literals_blocked(
     url: str,
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Literal private, loopback, and link-local IP hosts are never
     fetched and come back unsupported.
@@ -134,13 +135,13 @@ async def test_private_ip_literals_blocked(
     outcome = await checker.check(url)
     assert outcome.result is CheckResult.unsupported
     assert outcome.error is not None
-    assert len(respx_mock.calls) == 0
+    assert len(httpx2_mock.calls) == 0
 
 
 @pytest.mark.asyncio
 async def test_private_hostname_blocked(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A hostname resolving to a private address is never fetched."""
     checker = make_checker(
@@ -149,13 +150,13 @@ async def test_private_hostname_blocked(
     outcome = await checker.check("http://internal.example.com/page")
     assert outcome.result is CheckResult.unsupported
     assert outcome.error is not None
-    assert len(respx_mock.calls) == 0
+    assert len(httpx2_mock.calls) == 0
 
 
 @pytest.mark.asyncio
 async def test_dns_failure_is_failure(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A hostname that fails to resolve is a check failure (broken
     link), not an unsupported URL.
@@ -175,16 +176,16 @@ async def test_dns_failure_is_failure(
     assert outcome.result is CheckResult.failure
     assert outcome.status_code is None
     assert outcome.error is not None
-    assert len(respx_mock.calls) == 0
+    assert len(httpx2_mock.calls) == 0
 
 
 @pytest.mark.asyncio
 async def test_head_success(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A URL whose HEAD request succeeds resolves in one request."""
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/page", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -195,7 +196,7 @@ async def test_head_success(
     assert outcome.redirect_status_code is None
     assert outcome.redirect_url is None
     assert outcome.error is None
-    assert len(respx_mock.calls) == 1
+    assert len(httpx2_mock.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -210,9 +211,9 @@ async def test_request_pinned_to_validated_address() -> None:
     rewritten: its URL host stays the hostname, with no ``Host`` override
     and no ``sni_hostname`` extension, and TLS uses the hostname.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    async def record(request: httpx.Request) -> None:
+    async def record(request: httpx2.Request) -> None:
         requests.append(request)
 
     backend = FakeNetworkBackend()
@@ -301,23 +302,23 @@ async def test_hostnames_sharing_an_address_get_distinct_connections() -> None:
 
 @pytest.mark.asyncio
 async def test_identifying_headers_on_every_request(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Every outgoing linkcheck request carries an identifying
     User-Agent and a browser-like Accept header, across the HEAD, the
     GET fallback, and each manual redirect hop.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/old", headers={"Host": "example.com"}
     ).respond(301, headers={"Location": "https://example.com/new"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/new", headers={"Host": "example.com"}
     ).respond(405)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/old", headers={"Host": "example.com"}
     ).respond(301, headers={"Location": "https://example.com/new"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/new", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -326,7 +327,7 @@ async def test_identifying_headers_on_every_request(
     assert outcome.result is CheckResult.success
     # HEAD /old (301 hop) -> HEAD /new (405) triggers the GET fallback,
     # which replays GET /old (301 hop) -> GET /new (200).
-    assert len(respx_mock.calls) == 4
+    assert len(httpx2_mock.calls) == 4
 
     # The default UA is the browser-prefixed hybrid carrying the running
     # version and repo URL (see config.linkcheck_user_agent).
@@ -338,7 +339,7 @@ async def test_identifying_headers_on_every_request(
     expected_accept = (
         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
     )
-    for call in respx_mock.calls:
+    for call in httpx2_mock.calls:
         assert call.request.headers["User-Agent"] == expected_user_agent
         assert call.request.headers["Accept"] == expected_accept
         # The Host header (virtual-host routing) is unchanged.
@@ -346,25 +347,24 @@ async def test_identifying_headers_on_every_request(
 
 
 @pytest.mark.asyncio
-@respx.mock
 async def test_configured_user_agent_on_every_request(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A configured User-Agent overrides the default on every outgoing
     request, across the HEAD, the GET fallback, and each manual redirect
     hop.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/old", headers={"Host": "example.com"}
     ).respond(301, headers={"Location": "https://example.com/new"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/new", headers={"Host": "example.com"}
     ).respond(405)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/old", headers={"Host": "example.com"}
     ).respond(301, headers={"Location": "https://example.com/new"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/new", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -372,9 +372,9 @@ async def test_configured_user_agent_on_every_request(
     checker = make_checker(http_client, user_agent=custom_ua)
     outcome = await checker.check("https://example.com/old")
     assert outcome.result is CheckResult.success
-    assert len(respx_mock.calls) == 4
+    assert len(httpx2_mock.calls) == 4
 
-    for call in respx_mock.calls:
+    for call in httpx2_mock.calls:
         assert call.request.headers["User-Agent"] == custom_ua
         # The Accept header is unchanged by the UA override.
         assert call.request.headers["Accept"] == (
@@ -384,14 +384,14 @@ async def test_configured_user_agent_on_every_request(
 
 @pytest.mark.asyncio
 async def test_get_fallback_success(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A URL whose HEAD request errors falls back to GET."""
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/no-head", headers={"Host": "example.com"}
     ).respond(405)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/no-head", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -400,21 +400,21 @@ async def test_get_fallback_success(
     assert outcome.result is CheckResult.success
     assert outcome.status_code == 200
     assert outcome.error is None
-    assert len(respx_mock.calls) == 2
+    assert len(httpx2_mock.calls) == 2
 
 
 @pytest.mark.asyncio
 async def test_get_fallback_failure(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A URL failing both HEAD and GET is a failure with the GET's
     status code.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/missing", headers={"Host": "example.com"}
     ).respond(405)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/missing", headers={"Host": "example.com"}
     ).respond(404)
 
@@ -428,8 +428,8 @@ async def test_get_fallback_failure(
 
 @pytest.mark.asyncio
 async def test_failure_includes_diagnostic_headers(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 5xx failure captures edge-mitigation diagnostic headers in the
     error detail so production data distinguishes an edge block (e.g. a
@@ -443,10 +443,10 @@ async def test_failure_includes_diagnostic_headers(
         "cf-mitigated": "challenge",
         "cf-ray": "8abc123def456-DFW",
     }
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(502, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(502, headers=headers)
 
@@ -462,16 +462,16 @@ async def test_failure_includes_diagnostic_headers(
 
 @pytest.mark.asyncio
 async def test_failure_omits_absent_diagnostic_headers(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Only the diagnostic headers actually present on the terminal
     response are included; absent ones are omitted.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers={"cf-ray": "8abc123def456-DFW"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers={"cf-ray": "8abc123def456-DFW"})
 
@@ -483,16 +483,16 @@ async def test_failure_omits_absent_diagnostic_headers(
 
 @pytest.mark.asyncio
 async def test_failure_without_diagnostic_headers_keeps_plain_format(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failure whose terminal response carries none of the diagnostic
     headers keeps the plain ``HTTP {code}`` error format.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/missing", headers={"Host": "example.com"}
     ).respond(404)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/missing", headers={"Host": "example.com"}
     ).respond(404)
 
@@ -504,8 +504,8 @@ async def test_failure_without_diagnostic_headers_keeps_plain_format(
 
 @pytest.mark.asyncio
 async def test_bot_blocked_403_annotated(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 403 carrying Cloudflare mitigation markers is annotated as
     likely bot-blocked, ahead of the captured diagnostics, so documenteer
@@ -516,10 +516,10 @@ async def test_bot_blocked_403_annotated(
         "cf-mitigated": "block",
         "cf-ray": "8abc123def456-DFW",
     }
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -535,18 +535,18 @@ async def test_bot_blocked_403_annotated(
 
 @pytest.mark.asyncio
 async def test_bot_blocked_403_sets_structured_flag(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A bot-blocked 403 sets the structured ``is_bot_blocked`` flag on
     the outcome so downstream layers classify it without parsing the
     error prose.
     """
     headers = {"server": "cloudflare", "cf-mitigated": "block"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -558,18 +558,18 @@ async def test_bot_blocked_403_sets_structured_flag(
 
 @pytest.mark.asyncio
 async def test_403_non_cloudflare_server_not_bot_blocked(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The widened rule stays scoped to Cloudflare: a 403 from a
     non-Cloudflare origin (e.g. ``server: nginx``) is a genuine failure,
     not an inconclusive block.
     """
     headers = {"server": "nginx"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -581,17 +581,17 @@ async def test_403_non_cloudflare_server_not_bot_blocked(
 
 @pytest.mark.asyncio
 async def test_plain_403_is_not_bot_blocked(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 403 without mitigation markers leaves ``is_bot_blocked`` false:
     it is a genuine failure, not an inconclusive block.
     """
     headers = {"cf-ray": "8abc123def456-DFW"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -603,17 +603,17 @@ async def test_plain_403_is_not_bot_blocked(
 
 @pytest.mark.asyncio
 async def test_bot_blocked_403_cf_mitigated_only(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A ``cf-mitigated`` header alone (no ``server: cloudflare``) is
     enough to mark a 403 as likely bot-blocked.
     """
     headers = {"cf-mitigated": "challenge"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -627,8 +627,8 @@ async def test_bot_blocked_403_cf_mitigated_only(
 
 @pytest.mark.asyncio
 async def test_403_server_cloudflare_is_bot_blocked(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 403 served by Cloudflare (``server: cloudflare``) is treated as a
     likely bot block even without a ``cf-mitigated`` header: real-world
@@ -638,10 +638,10 @@ async def test_403_server_cloudflare_is_bot_blocked(
     browser. The header value match is case-insensitive.
     """
     headers = {"server": "Cloudflare", "cf-ray": "8abc123def456-DFW"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -657,17 +657,17 @@ async def test_403_server_cloudflare_is_bot_blocked(
 
 @pytest.mark.asyncio
 async def test_403_server_cloudflare_lowercase_is_bot_blocked(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The ``server: cloudflare`` match is case-insensitive, so a
     lowercase ``server`` value marks the 403 as bot-blocked too.
     """
     headers = {"server": "cloudflare"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -679,18 +679,18 @@ async def test_403_server_cloudflare_lowercase_is_bot_blocked(
 
 @pytest.mark.asyncio
 async def test_403_without_markers_keeps_plain_diagnostic(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 403 whose only diagnostic header is ``cf-ray`` (no
     ``server: cloudflare`` and no ``cf-mitigated``) keeps the plain
     diagnostic format from #286, without the bot-protection annotation.
     """
     headers = {"cf-ray": "8abc123def456-DFW"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/blocked", headers={"Host": "example.com"}
     ).respond(403, headers=headers)
 
@@ -702,18 +702,18 @@ async def test_403_without_markers_keeps_plain_diagnostic(
 
 @pytest.mark.asyncio
 async def test_non_403_cloudflare_not_bot_annotated(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The bot-protection annotation is scoped to 403s: a 503 served by
     Cloudflare is annotated as a transient server error (not a bot block),
     with the diagnostic headers still captured after it.
     """
     headers = {"server": "cloudflare", "cf-ray": "8abc123def456-DFW"}
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/down", headers={"Host": "example.com"}
     ).respond(503, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/down", headers={"Host": "example.com"}
     ).respond(503, headers=headers)
 
@@ -729,8 +729,8 @@ async def test_non_403_cloudflare_not_bot_annotated(
 
 @pytest.mark.asyncio
 async def test_varnish_edge_headers_in_failure_detail(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A failure served by a Fastly/Varnish edge carries its ``via`` and
     ``x-served-by`` headers into the error detail, after the condition
@@ -742,10 +742,10 @@ async def test_varnish_edge_headers_in_failure_detail(
         "x-served-by": "cache-xyz",
         "server": "Varnish",
     }
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/misdirected", headers={"Host": "example.com"}
     ).respond(421, headers=headers)
-    respx_mock.route(
+    httpx2_mock.route(
         method="GET", path="/misdirected", headers={"Host": "example.com"}
     ).respond(421, headers=headers)
 
@@ -760,8 +760,8 @@ async def test_varnish_edge_headers_in_failure_detail(
 
 @pytest.mark.asyncio
 async def test_503_is_transient(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 503 is inconclusive immediately: no retry, ``is_transient`` set,
@@ -774,7 +774,7 @@ async def test_503_is_transient(
 
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
 
-    respx_mock.route().mock(side_effect=lambda request: httpx.Response(503))
+    httpx2_mock.route().mock(side_effect=lambda request: httpx.Response(503))
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/down")
@@ -788,8 +788,8 @@ async def test_503_is_transient(
 
 @pytest.mark.asyncio
 async def test_421_is_transient(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A terminal 421 (misdirected request) is inconclusive immediately:
@@ -810,7 +810,7 @@ async def test_421_is_transient(
         methods.append(request.method)
         return httpx.Response(421)
 
-    respx_mock.route().mock(side_effect=responder)
+    httpx2_mock.route().mock(side_effect=responder)
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/misdirected")
@@ -849,15 +849,15 @@ async def test_421_is_transient(
 )
 async def test_421_never_advances_the_ladder(
     prior: LinkState,
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A checked 421 lands in the inconclusive ``blocked`` disposition
     against a prior ``ok`` or ``failing`` state, leaving the failing→broken
     streak exactly as it was: a misdirected connection is no evidence the
     link is broken, and no evidence it recovered either.
     """
-    respx_mock.route().mock(return_value=httpx.Response(421))
+    httpx2_mock.route().mock(return_value=httpx.Response(421))
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/misdirected")
@@ -875,8 +875,8 @@ async def test_421_never_advances_the_ladder(
 
 @pytest.mark.asyncio
 async def test_429_retry_after_success(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 429 carrying ``Retry-After`` is retried once after the indicated
@@ -899,7 +899,7 @@ async def test_429_retry_after_success(
             return httpx.Response(429, headers={"Retry-After": "2"})
         return httpx.Response(200)
 
-    respx_mock.route().mock(side_effect=responder)
+    httpx2_mock.route().mock(side_effect=responder)
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/rl")
@@ -915,8 +915,8 @@ async def test_429_retry_after_success(
 
 @pytest.mark.asyncio
 async def test_429_retry_after_delay_capped(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A large ``Retry-After`` delay is capped at 60 seconds so a hostile
@@ -937,7 +937,7 @@ async def test_429_retry_after_delay_capped(
             return httpx.Response(429, headers={"Retry-After": "300"})
         return httpx.Response(200)
 
-    respx_mock.route().mock(side_effect=responder)
+    httpx2_mock.route().mock(side_effect=responder)
 
     # A generous request timeout so the cap under test is the 60 s ceiling,
     # not the timeout budget.
@@ -949,8 +949,8 @@ async def test_429_retry_after_delay_capped(
 
 @pytest.mark.asyncio
 async def test_persistent_429_is_transient(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 429 that is still rate-limited after the single retry is
@@ -969,7 +969,7 @@ async def test_persistent_429_is_transient(
         calls["n"] += 1
         return httpx.Response(429, headers={"Retry-After": "1"})
 
-    respx_mock.route().mock(side_effect=responder)
+    httpx2_mock.route().mock(side_effect=responder)
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/rl")
@@ -986,8 +986,8 @@ async def test_persistent_429_is_transient(
 
 @pytest.mark.asyncio
 async def test_429_without_retry_after_is_transient_no_retry(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 429 without a ``Retry-After`` header is inconclusive without a
@@ -1006,7 +1006,7 @@ async def test_429_without_retry_after_is_transient_no_retry(
         calls["n"] += 1
         return httpx.Response(429)
 
-    respx_mock.route().mock(side_effect=responder)
+    httpx2_mock.route().mock(side_effect=responder)
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/rl")
@@ -1022,8 +1022,8 @@ async def test_429_without_retry_after_is_transient_no_retry(
 
 @pytest.mark.asyncio
 async def test_429_retry_after_http_date(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A ``Retry-After`` given as an HTTP-date is honored as a delay from
@@ -1047,7 +1047,7 @@ async def test_429_retry_after_http_date(
             return httpx.Response(429, headers={"Retry-After": http_date})
         return httpx.Response(200)
 
-    respx_mock.route().mock(side_effect=responder)
+    httpx2_mock.route().mock(side_effect=responder)
 
     # A generous timeout budget so the ~30 s date delay is not capped.
     checker = make_checker(http_client, request_timeout=120.0)
@@ -1060,16 +1060,16 @@ async def test_429_retry_after_http_date(
 
 @pytest.mark.asyncio
 async def test_network_error_falls_back_to_get(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A transport error on HEAD (e.g. a server that drops HEAD
     requests) falls back to GET.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/drops-head", headers={"Host": "example.com"}
-    ).mock(side_effect=httpx.RemoteProtocolError)
-    respx_mock.route(
+    ).mock(side_effect=httpx2.RemoteProtocolError("Mock Error"))
+    httpx2_mock.route(
         method="GET", path="/drops-head", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -1081,15 +1081,15 @@ async def test_network_error_falls_back_to_get(
 
 @pytest.mark.asyncio
 async def test_timeout_is_failure_without_get_fallback(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A timeout on the HEAD request is an immediate failure; the GET
     fallback is not attempted (it would double the worst-case wait).
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/slow", headers={"Host": "example.com"}
-    ).mock(side_effect=httpx.ConnectTimeout)
+    ).mock(side_effect=httpx2.ConnectTimeout("Mock Error"))
 
     checker = make_checker(http_client)
     outcome = await checker.check("https://example.com/slow")
@@ -1097,21 +1097,21 @@ async def test_timeout_is_failure_without_get_fallback(
     assert outcome.status_code is None
     assert outcome.error is not None
     assert "timed out" in outcome.error.lower()
-    assert len(respx_mock.calls) == 1
+    assert len(httpx2_mock.calls) == 1
 
 
 @pytest.mark.asyncio
 async def test_permanent_redirect_captured(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A permanent redirect resolves with the final location and the
     permanent redirect status code.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/old", headers={"Host": "example.com"}
     ).respond(301, headers={"Location": "https://example.com/new"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/new", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -1125,16 +1125,16 @@ async def test_permanent_redirect_captured(
 
 @pytest.mark.asyncio
 async def test_temporary_redirect_captured(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A temporary redirect resolves with the final location and the
     temporary redirect status code.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/moved", headers={"Host": "example.com"}
     ).respond(302, headers={"Location": "https://example.com/elsewhere"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/elsewhere", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -1148,19 +1148,19 @@ async def test_temporary_redirect_captured(
 
 @pytest.mark.asyncio
 async def test_mixed_redirect_chain_is_temporary(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain mixing permanent and temporary redirects is reported as
     temporary: the source cannot safely be updated past a temporary hop.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/a", headers={"Host": "example.com"}
     ).respond(301, headers={"Location": "https://example.com/b"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/b", headers={"Host": "example.com"}
     ).respond(307, headers={"Location": "https://example.com/c"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/c", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -1173,14 +1173,14 @@ async def test_mixed_redirect_chain_is_temporary(
 
 @pytest.mark.asyncio
 async def test_relative_redirect_location(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A relative Location header is resolved against the request URL."""
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/dir/old", headers={"Host": "example.com"}
     ).respond(308, headers={"Location": "/dir/new"})
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/dir/new", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -1193,8 +1193,8 @@ async def test_relative_redirect_location(
 
 @pytest.mark.asyncio
 async def test_repeated_location_headers_follow_the_first(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A hop carrying two ``Location`` headers follows the first value.
 
@@ -1204,7 +1204,7 @@ async def test_repeated_location_headers_follow_the_first(
     it passes the SSRF guard and is fetched, and then 404s, reporting a
     working link as broken.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/two", headers={"Host": "example.com"}
     ).respond(
         301,
@@ -1213,10 +1213,10 @@ async def test_repeated_location_headers_follow_the_first(
             ("Location", "https://example.com/second"),
         ],
     )
-    first = respx_mock.route(
+    first = httpx2_mock.route(
         method="HEAD", path="/first", headers={"Host": "example.com"}
     ).respond(200)
-    second = respx_mock.route(
+    second = httpx2_mock.route(
         method="HEAD", path="/second", headers={"Host": "example.com"}
     ).respond(200)
 
@@ -1231,13 +1231,13 @@ async def test_repeated_location_headers_follow_the_first(
 
 @pytest.mark.asyncio
 async def test_redirect_to_private_host_blocked(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A redirect target resolving to a private address is never
     fetched; the SSRF guard applies to every hop.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/sneaky", headers={"Host": "example.com"}
     ).respond(302, headers={"Location": "http://internal.example.com/secrets"})
 
@@ -1248,19 +1248,19 @@ async def test_redirect_to_private_host_blocked(
     assert outcome.result is CheckResult.unsupported
     assert outcome.error is not None
     # Only the public first hop was fetched.
-    assert len(respx_mock.calls) == 1
+    assert len(httpx2_mock.calls) == 1
 
 
 @pytest.mark.asyncio
 async def test_unencodable_host_is_failure(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A host label IDNA cannot encode is a check failure, not an escape.
 
     ``getaddrinfo`` reports an all-ASCII label longer than 63 characters
     as ``UnicodeEncodeError``, which is neither an ``OSError`` nor an
-    ``httpx.HTTPError``. Left to propagate it escapes ``check()``
+    ``httpx2.HTTPError``. Left to propagate it escapes ``check()``
     entirely and, through the service's ``asyncio.gather``, discards
     every other outcome in the batch.
     """
@@ -1273,13 +1273,13 @@ async def test_unencodable_host_is_failure(
     assert outcome.result is CheckResult.failure
     assert outcome.status_code is None
     assert outcome.error is not None
-    assert len(respx_mock.calls) == 0
+    assert len(httpx2_mock.calls) == 0
 
 
 @pytest.mark.asyncio
 async def test_redirect_hop_to_unencodable_host_is_failure(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A redirect to an IDNA-unencodable host is a check failure.
 
@@ -1288,7 +1288,7 @@ async def test_redirect_hop_to_unencodable_host_is_failure(
     the batch.
     """
     unencodable = f"{'a' * 70}.example.com"
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/go", headers={"Host": "example.com"}
     ).respond(302, headers={"Location": f"https://{unencodable}/target"})
 
@@ -1304,17 +1304,17 @@ async def test_redirect_hop_to_unencodable_host_is_failure(
     assert outcome.result is CheckResult.failure
     assert outcome.error is not None
     # Only the first hop was fetched.
-    assert len(respx_mock.calls) == 1
+    assert len(httpx2_mock.calls) == 1
 
 
 def test_join_redirect_url_rejects_unparseable_location() -> None:
     """The redirect join converts an unparseable target to a check error.
 
-    httpx resolves a ``Location`` itself for every 3xx, so a target it
+    httpx2 resolves a ``Location`` itself for every 3xx, so a target it
     refuses outright never reaches this join; this is the backstop for
-    the residue httpx accepts — a relative target that overflows the URL
-    length limit only once joined, say — and for that httpx behavior
-    changing. ``httpx.InvalidURL`` is not an ``httpx.HTTPError``, so
+    the residue httpx2 accepts — a relative target that overflows the URL
+    length limit only once joined, say — and for that httpx2 behavior
+    changing. ``httpx2.InvalidURL`` is not an ``httpx2.HTTPError``, so
     without the conversion such a target would escape ``check()``.
     """
     with pytest.raises(urlchecker._InvalidRedirectError, match="malformed"):
@@ -1325,18 +1325,18 @@ def test_join_redirect_url_rejects_unparseable_location() -> None:
 
 @pytest.mark.asyncio
 async def test_overlong_redirect_location_is_failure(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
-    """A ``Location`` that overflows httpx's URL length limit once joined
-    is a classified failure, not an escaped ``httpx.InvalidURL``.
+    """A ``Location`` that overflows httpx2's URL length limit once joined
+    is a classified failure, not an escaped ``httpx2.InvalidURL``.
 
-    httpx builds the redirect request for every 3xx carrying a
+    httpx2 builds the redirect request for every 3xx carrying a
     ``Location`` even with ``follow_redirects=False``, so the join that
     overflows can raise from inside the request as well as from this
-    checker's own join. Neither is an ``httpx.HTTPError``.
+    checker's own join. Neither is an ``httpx2.HTTPError``.
     """
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/long", headers={"Host": "example.com"}
     ).respond(302, headers={"Location": "/" + "a" * 65530})
 
@@ -1348,8 +1348,8 @@ async def test_overlong_redirect_location_is_failure(
 
 @pytest.mark.asyncio
 async def test_chain_at_the_hop_cap_succeeds(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A chain of exactly ``MAX_REDIRECTS`` hops resolves rather than fails.
 
@@ -1361,12 +1361,12 @@ async def test_chain_at_the_hop_cap_succeeds(
     this one on the exact boundary they share.
     """
     for hop in range(MAX_REDIRECTS):
-        respx_mock.route(
+        httpx2_mock.route(
             method="HEAD", path=f"/hop{hop}", headers={"Host": "example.com"}
         ).respond(
             301, headers={"Location": f"https://example.com/hop{hop + 1}"}
         )
-    terminal = respx_mock.route(
+    terminal = httpx2_mock.route(
         method="HEAD",
         path=f"/hop{MAX_REDIRECTS}",
         headers={"Host": "example.com"},
@@ -1381,16 +1381,16 @@ async def test_chain_at_the_hop_cap_succeeds(
     assert outcome.redirect_url == f"https://example.com/hop{MAX_REDIRECTS}"
     assert terminal.call_count == 1
     # One request per allowed hop, plus the terminal the last hop reaches.
-    assert len(respx_mock.calls) == MAX_REDIRECTS + 1
+    assert len(httpx2_mock.calls) == MAX_REDIRECTS + 1
 
 
 @pytest.mark.asyncio
 async def test_too_many_redirects_is_failure(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A redirect loop is reported as a failure."""
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/loop", headers={"Host": "example.com"}
     ).respond(302, headers={"Location": "https://example.com/loop"})
 
@@ -1400,13 +1400,13 @@ async def test_too_many_redirects_is_failure(
     assert outcome.error is not None
     assert "redirect" in outcome.error.lower()
     # One request per allowed hop, plus the one that trips the cap.
-    assert len(respx_mock.calls) == MAX_REDIRECTS + 1
+    assert len(httpx2_mock.calls) == MAX_REDIRECTS + 1
 
 
 @pytest.mark.asyncio
 async def test_hop_cap_reported_before_touching_the_next_target(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The hop cap is reported without inspecting the target it rules out.
 
@@ -1429,7 +1429,7 @@ async def test_hop_cap_reported_before_touching_the_next_target(
         )
         return httpx.Response(302, headers={"Location": location})
 
-    respx_mock.route(
+    httpx2_mock.route(
         method="HEAD", path="/loop", headers={"Host": "example.com"}
     ).mock(side_effect=respond)
 
@@ -1447,15 +1447,15 @@ async def test_hop_cap_reported_before_touching_the_next_target(
     assert outcome.error is not None
     assert "redirect" in outcome.error.lower()
     # One request per allowed hop, plus the one that trips the cap.
-    assert len(respx_mock.calls) == MAX_REDIRECTS + 1
+    assert len(httpx2_mock.calls) == MAX_REDIRECTS + 1
     # The ruled-out target is never joined, guarded, or resolved.
     assert "poison.example.com" not in resolved_hosts
 
 
 @pytest.mark.asyncio
 async def test_global_concurrency_cap(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """No more than max_concurrency requests are in flight at once,
     even across different hosts.
@@ -1471,7 +1471,7 @@ async def test_global_concurrency_cap(
         in_flight -= 1
         return httpx.Response(200)
 
-    respx_mock.route(method="HEAD").mock(side_effect=responder)
+    httpx2_mock.route(method="HEAD").mock(side_effect=responder)
 
     checker = make_checker(http_client, max_concurrency=2)
     urls = [f"https://host{n}.example.com/page" for n in range(8)]
@@ -1482,8 +1482,8 @@ async def test_global_concurrency_cap(
 
 @pytest.mark.asyncio
 async def test_per_host_politeness_interval(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Concurrent checks of the same host are spaced by the politeness
     interval.
@@ -1495,7 +1495,7 @@ async def test_per_host_politeness_interval(
         request_times.append(loop.time())
         return httpx.Response(200)
 
-    respx_mock.route(method="HEAD").mock(side_effect=responder)
+    httpx2_mock.route(method="HEAD").mock(side_effect=responder)
 
     checker = make_checker(http_client, host_interval=0.2)
     await asyncio.gather(
@@ -1509,8 +1509,8 @@ async def test_per_host_politeness_interval(
 
 @pytest.mark.asyncio
 async def test_politeness_interval_not_applied_across_hosts(
-    http_client: httpx.AsyncClient,
-    respx_mock: respx.Router,
+    http_client: httpx2.AsyncClient,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Checks of different hosts are not spaced by the politeness
     interval.
@@ -1522,7 +1522,7 @@ async def test_politeness_interval_not_applied_across_hosts(
         request_times.append(loop.time())
         return httpx.Response(200)
 
-    respx_mock.route(method="HEAD").mock(side_effect=responder)
+    httpx2_mock.route(method="HEAD").mock(side_effect=responder)
 
     checker = make_checker(http_client, host_interval=1.0)
     await asyncio.gather(

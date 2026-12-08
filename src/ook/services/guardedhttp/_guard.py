@@ -99,7 +99,7 @@ async def resolve_and_validate(
     ----------
     host
         The bare host to validate: a hostname, or an unbracketed IP
-        literal, as `urllib.parse.urlsplit` or ``httpx.URL.host`` reports
+        literal, as `urllib.parse.urlsplit` or ``httpx2.URL.host`` reports
         it.
     resolve_host
         The hostname resolver, mainly injectable for testing. Defaults to
@@ -137,7 +137,7 @@ async def resolve_and_validate(
         # as socket.gaierror (an OSError), and a host label IDNA cannot
         # encode -- an empty label, or an all-ASCII one over 63
         # characters, both of which survive URL parsing -- as
-        # UnicodeEncodeError. Neither is an httpx.HTTPError, so both are
+        # UnicodeEncodeError. Neither is an httpx2.HTTPError, so both are
         # funnelled into the one resolution-failure type callers handle.
         raise HostResolutionError(
             f"Host {host!r} could not be resolved: {_describe(exc)}",

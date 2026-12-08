@@ -71,10 +71,10 @@ def test_cli_command_registered() -> None:
 @pytest.mark.asyncio
 async def test_run_ingest_intersphinx(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The scheduled ingest stores an enabled source's links and commits."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(200, content=_inventory())
     )
     async with factory.db_session.begin():

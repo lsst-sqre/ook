@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import datetime
 
-from httpx import AsyncClient, Response
+from httpx2 import AsyncClient, Response
 from safir.datetime import parse_isodatetime
 from structlog.stdlib import BoundLogger
 

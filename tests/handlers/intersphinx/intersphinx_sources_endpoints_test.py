@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from ook.config import config
 from ook.domain.base32id import serialize_ook_base32_id, validate_base32_id

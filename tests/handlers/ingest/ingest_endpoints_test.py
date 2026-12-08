@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from ook.domain.base32id import serialize_ook_base32_id
 from tests.support.github import GitHubMocker

@@ -3,7 +3,7 @@
 Ook follows redirects by hand in two places — the link checker
 (`ook.services.linkcheck`) and the intersphinx inventory cache
 (`ook.services.intersphinx`) — because each hop's target has to pass an
-SSRF guard before it is fetched, which ``httpx``'s own redirect handling
+SSRF guard before it is fetched, which ``httpx2``'s own redirect handling
 cannot do. Both loops therefore need the same three policy decisions:
 which status codes count as a redirect, how many hops are too many, and
 when a chain is permanent enough that the requester should update the URL

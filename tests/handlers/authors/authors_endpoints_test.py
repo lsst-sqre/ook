@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.http import PaginationLinkData
 
 from tests.support.github import GitHubMocker

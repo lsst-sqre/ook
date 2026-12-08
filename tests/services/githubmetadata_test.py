@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import structlog
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.github import GitHubAppClientFactory
 
 from ook.services.githubmetadata import GitHubMetadataService

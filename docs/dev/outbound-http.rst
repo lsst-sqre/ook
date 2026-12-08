@@ -7,7 +7,7 @@ Outbound HTTP and the SSRF guard
 Ook fetches URLs it did not choose: the link checker requests every external URL a documentation build submits, and the intersphinx inventory cache fetches whatever ``objects.inv`` URL a client asks for.
 Both run inside the cluster, so an unguarded fetch could be steered by a submitted URL, or by a redirect its server returns, at internal services, the cloud metadata endpoint, or anything else reachable from Ook's pod: a server-side request forgery (SSRF).
 Every such fetch goes through the ``ook.services.guardedhttp`` package, Ook's single resolve-validate-pin implementation.
-Its design, and the httpcore analysis behind it, are recorded in the PRD, `lsst-sqre/ook#426`_ (DM-56836); `Why the connection pool must be keyed by hostname`_ below summarizes them.
+Its design, and the httpcore2 analysis behind it, are recorded in the PRD, `lsst-sqre/ook#426`_ (DM-56836); `Why the connection pool must be keyed by hostname`_ below summarizes them.
 
 .. _lsst-sqre/ook#426: https://github.com/lsst-sqre/ook/issues/426
 
@@ -28,7 +28,7 @@ Every request passes four layers, and every redirect hop passes them again:
    ``HostResolutionError`` (the host does not resolve) is an upstream condition that may clear by itself, so the link checker keeps the URL on its retry ladder and the cache answers a negatively cached 502.
 
 #. **Per-hop re-guarding.**
-   Neither service lets httpx follow redirects.
+   Neither service lets httpx2 follow redirects.
    Each walks a redirect chain itself, one hop at a time up to 20 hops, and guards every ``Location`` before requesting it, so a public URL cannot redirect Ook to an internal one.
    The intersphinx cache resolves a host only once per chain, pinning a hop back to a host it already validated in that chain to the address it validated then.
    The upstream chose that hop, not the client, so the cache answers a refused hop with a 502 rather than a 400.
@@ -45,15 +45,15 @@ The guarded client
 
 ``guarded_http_client``
    Built by ``create_guarded_client``, for URLs that a user, a client, or an upstream response supplied.
-   Its connection pool (``GuardedTransport``) opens sockets through ``PinningNetworkBackend``, an httpcore network backend that dials the guard-validated address.
+   Its connection pool (``GuardedTransport``) opens sockets through ``PinningNetworkBackend``, an httpcore2 network backend that dials the guard-validated address.
    The URL checker (``UrlChecker``) and the intersphinx inventory cache (``IntersphinxCacheService``) use it; the intersphinx ingest pipeline fetches only through the cache.
 
 ``http_client``
-   A plain ``httpx.AsyncClient`` for URLs Ook chooses itself: GitHub OIDC and JWKS verification, LTD, technote metadata, and the like.
+   A plain ``httpx2.AsyncClient`` for URLs Ook chooses itself: GitHub OIDC and JWKS verification, LTD, technote metadata, and the like.
 
 ``create_guarded_client`` refuses the ``transport``, ``mounts``, and ``proxy`` options, any of which would route requests around the guarded transport, and leaves HTTP/2 off, so there is no connection coalescing across hostnames either.
-It also refuses ``verify``, ``cert``, ``trust_env``, ``http1``, and ``http2``: httpx applies those only to a transport it builds itself, so a client given the guarded transport would silently ignore them, while the guarded transport keeps the TLS defaults of ``httpx.create_ssl_context()`` and speaks HTTP/1.1 only.
-Options httpx applies at the client layer, such as ``timeout``, ``headers``, and ``follow_redirects``, pass through.
+It also refuses ``verify``, ``cert``, ``trust_env``, ``http1``, and ``http2``: httpx2 applies those only to a transport it builds itself, so a client given the guarded transport would silently ignore them, while the guarded transport keeps the TLS defaults of ``httpx2.create_ssl_context()`` and speaks HTTP/1.1 only.
+Options httpx2 applies at the client layer, such as ``timeout``, ``headers``, and ``follow_redirects``, pass through.
 
 The caller hands each validated address to the network backend through a :py:class:`contextvars.ContextVar`.
 A service validates a hop's host and makes that hop's request inside ``pinned_to``, which records host → address for the duration of the block:
@@ -64,19 +64,19 @@ A service validates a hop's host and makes that hop's request inside ``pinned_to
    with pinned_to(url.host, address):
        response = await guarded_http_client.get(url)
 
-When httpcore opens a new connection inside the block, ``PinningNetworkBackend.connect_tcp`` looks up the host it was given and dials the pinned address instead of resolving the hostname again.
+When httpcore2 opens a new connection inside the block, ``PinningNetworkBackend.connect_tcp`` looks up the host it was given and dials the pinned address instead of resolving the hostname again.
 Each asyncio task has its own context, so concurrent requests on the shared client never see each other's pins.
 ``pinned_to`` itself refuses an address that is not a public IP literal, so a caller cannot pin a socket somewhere the guard would not accept.
 
 The backend fails closed.
-A request that reaches ``connect_tcp`` with no address pinned for its host is guarded by the backend itself: it runs ``resolve_and_validate`` within the connect timeout and then dials the address it validated, or refuses with ``GuardRefusedConnectError``, which the caller sees as an ``httpx.ConnectError``.
+A request that reaches ``connect_tcp`` with no address pinned for its host is guarded by the backend itself: it runs ``resolve_and_validate`` within the connect timeout and then dials the address it validated, or refuses with ``GuardRefusedConnectError``, which the caller sees as an ``httpx2.ConnectError``.
 No connection through the guarded client is ever made unguarded.
 The fallback means a caller skipped its own pre-flight guard, so it logs a warning; treat that warning as a bug in the caller.
 
 Why the connection pool must be keyed by hostname
 =================================================
 
-httpcore reuses a pooled keep-alive connection for any request whose scheme, host, and port match the ones the connection was opened for.
+httpcore2 reuses a pooled keep-alive connection for any request whose scheme, host, and port match the ones the connection was opened for.
 It reads the TLS server name only when it opens a new socket, so a reused connection keeps the SNI and certificate it was opened with.
 
 Ook 0.23.0 first pinned link-check sockets by rewriting each request URL's host to the validated IP, restoring the hostname with an explicit ``Host`` header and the ``sni_hostname`` request extension.

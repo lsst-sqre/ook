@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import respx
 import structlog
-from httpx import AsyncClient, Response
+from httpx import Response
+from httpx2 import AsyncClient
 from safir.database import create_async_session, create_database_engine
 from safir.datetime import parse_isodatetime
 from structlog.testing import capture_logs
@@ -36,10 +37,10 @@ def _expected_etag(content: bytes) -> str:
 @pytest.mark.asyncio
 async def test_cold_miss_serves_inventory(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold-miss GET fetches, stores, and serves the origin bytes."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -58,7 +59,7 @@ async def test_cold_miss_serves_inventory(
     # The Age header reports seconds since the inventory was fetched.
     assert "age" in response.headers
     assert int(response.headers["age"]) >= 0
-    assert respx_mock.calls.call_count == 1
+    assert httpx2_mock.calls.call_count == 1
 
     # The fetched inventory is persisted with its last-requested time set.
     logger = structlog.get_logger("test")
@@ -79,12 +80,12 @@ async def test_cold_miss_serves_inventory(
 @pytest.mark.asyncio
 async def test_warm_hit_serves_from_cache_with_age(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A warm-hit GET serves the cached bytes with an Age header and no
     second upstream request.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -115,11 +116,11 @@ async def test_warm_hit_serves_from_cache_with_age(
 @pytest.mark.asyncio
 async def test_http_url_rejected_with_400(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A non-HTTPS URL is rejected with a 400 and never fetched."""
     http_url = "http://docs.example.com/en/latest/objects.inv"
-    route = respx_mock.get(http_url).mock(
+    route = httpx2_mock.get(http_url).mock(
         return_value=Response(200, content=INVENTORY_BODY)
     )
 
@@ -145,7 +146,7 @@ async def test_http_url_rejected_with_400(
 @pytest.mark.asyncio
 async def test_unparseable_url_rejected_with_400(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     malformed_url: str,
 ) -> None:
     """A URL no parser accepts is a 400, not an unhandled 500.
@@ -161,13 +162,13 @@ async def test_unparseable_url_rejected_with_400(
     assert response.status_code == 400
     assert "could not be parsed" in response.json()["detail"][0]["msg"]
     # Nothing is fetched from upstream for a URL that never parsed.
-    assert respx_mock.calls.call_count == 0
+    assert httpx2_mock.calls.call_count == 0
 
 
 @pytest.mark.asyncio
 async def test_cold_miss_upstream_failure_returns_502(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold-miss upstream failure returns 502 and is negatively cached.
 
@@ -175,7 +176,7 @@ async def test_cold_miss_upstream_failure_returns_502(
     negative TTL is served from the negative cache without a second
     upstream call.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(500, content=b"boom")
     )
 
@@ -215,10 +216,10 @@ async def test_cold_miss_upstream_failure_returns_502(
 @pytest.mark.asyncio
 async def test_cold_miss_emits_etag(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold-miss 200 carries a strong ETag of the served bytes."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -241,10 +242,10 @@ async def test_cold_miss_emits_etag(
 @pytest.mark.asyncio
 async def test_warm_hit_emits_etag(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A warm-hit 200 carries the same strong ETag as the cold miss."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -274,10 +275,10 @@ async def test_warm_hit_emits_etag(
 @pytest.mark.asyncio
 async def test_etag_stable_across_repeated_requests(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Repeated requests for unchanged cached bytes return the same ETag."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -300,10 +301,10 @@ async def test_etag_stable_across_repeated_requests(
 @pytest.mark.asyncio
 async def test_etag_changes_when_cached_bytes_change(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The ETag changes when the cached inventory bytes change."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -359,10 +360,10 @@ async def _prime_cache(client: AsyncClient) -> str:
 @pytest.mark.asyncio
 async def test_if_none_match_exact_returns_304(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """If-None-Match equal to the current ETag returns 304 with no body."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -391,10 +392,10 @@ async def test_if_none_match_exact_returns_304(
 @pytest.mark.asyncio
 async def test_if_none_match_mismatch_returns_200(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A stale/other validator returns 200 with the full body and ETag."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -419,10 +420,10 @@ async def test_if_none_match_mismatch_returns_200(
 @pytest.mark.asyncio
 async def test_if_none_match_star_returns_304(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """If-None-Match: * returns 304 when a cached inventory exists."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -446,10 +447,10 @@ async def test_if_none_match_star_returns_304(
 @pytest.mark.asyncio
 async def test_if_none_match_weak_prefix_returns_304(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A W/-prefixed validator matching the opaque tag returns 304."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -473,10 +474,10 @@ async def test_if_none_match_weak_prefix_returns_304(
 @pytest.mark.asyncio
 async def test_if_none_match_list_returns_304(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A comma-separated list containing the current ETag returns 304."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -504,19 +505,19 @@ PERMANENT_TERMINAL = "https://example.com/docs/stable/objects.inv"
 """The terminal URL of the all-permanent redirect chain."""
 
 
-def _mock_permanent_chain(respx_mock: respx.Router) -> respx.Route:
+def _mock_permanent_chain(httpx2_mock: respx.Router) -> respx.Route:
     """Mock an all-permanent (301 then 308) chain to a served inventory.
 
     Returns the route for the originally-requested URL so a test can assert
     the origin is contacted exactly once.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": PERMANENT_HOP})
     )
-    respx_mock.get(PERMANENT_HOP).mock(
+    httpx2_mock.get(PERMANENT_HOP).mock(
         return_value=Response(308, headers={"Location": PERMANENT_TERMINAL})
     )
-    respx_mock.get(PERMANENT_TERMINAL).mock(
+    httpx2_mock.get(PERMANENT_TERMINAL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -529,10 +530,10 @@ def _mock_permanent_chain(respx_mock: respx.Router) -> respx.Route:
 @pytest.mark.asyncio
 async def test_permanent_redirect_header_on_200(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 200 for an all-permanent chain names the resolved URL."""
-    _mock_permanent_chain(respx_mock)
+    _mock_permanent_chain(httpx2_mock)
 
     response = await client.get(
         f"{config.path_prefix}/intersphinx/inventory",
@@ -550,14 +551,14 @@ async def test_permanent_redirect_header_on_200(
 @pytest.mark.asyncio
 async def test_permanent_redirect_header_on_304(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 304 still names the resolved URL, from the cached row alone.
 
     A client that holds the current bytes only ever revalidates, so without
     this it would never learn its configured URL has permanently moved.
     """
-    route = _mock_permanent_chain(respx_mock)
+    route = _mock_permanent_chain(httpx2_mock)
 
     etag = await _prime_cache(client)
     assert route.call_count == 1
@@ -581,7 +582,7 @@ async def test_permanent_redirect_header_on_304(
 @pytest.mark.asyncio
 async def test_permanent_redirect_header_omits_location_fragment(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A fragment on the final ``Location`` is not served in the header.
 
@@ -589,12 +590,12 @@ async def test_permanent_redirect_header_omits_location_fragment(
     author, so it has to name the inventory itself; a fragment is display
     metadata for a document and names nothing there.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             301, headers={"Location": f"{PERMANENT_TERMINAL}#moved"}
         )
     )
-    respx_mock.get(PERMANENT_TERMINAL).mock(
+    httpx2_mock.get(PERMANENT_TERMINAL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -617,7 +618,7 @@ async def test_permanent_redirect_header_omits_location_fragment(
 @pytest.mark.asyncio
 async def test_no_permanent_redirect_header_for_temporary_chain(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An all-temporary chain gets no header, on a 200 or a 304.
 
@@ -629,13 +630,13 @@ async def test_no_permanent_redirect_header_for_temporary_chain(
     """
     temporary_hop = "https://docs.example.com/en/rolling/objects.inv"
     temporary_terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(302, headers={"Location": temporary_hop})
     )
-    respx_mock.get(temporary_hop).mock(
+    httpx2_mock.get(temporary_hop).mock(
         return_value=Response(302, headers={"Location": temporary_terminal})
     )
-    respx_mock.get(temporary_terminal).mock(
+    httpx2_mock.get(temporary_terminal).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -664,10 +665,10 @@ async def test_no_permanent_redirect_header_for_temporary_chain(
 @pytest.mark.asyncio
 async def test_no_permanent_redirect_header_without_redirect(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A URL that does not redirect gets no header, on a 200 or a 304."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -705,7 +706,7 @@ def _overlong_terminal(length: int) -> str:
 @pytest.mark.asyncio
 async def test_no_permanent_redirect_header_for_overlong_url(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """An over-long resolved URL is omitted rather than sent or truncated.
 
@@ -715,10 +716,10 @@ async def test_no_permanent_redirect_header_for_overlong_url(
     502 that Ook itself logs as a successful serve.
     """
     terminal = _overlong_terminal(MAX_PERMANENT_REDIRECT_URL_LENGTH + 1)
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -748,14 +749,14 @@ async def test_no_permanent_redirect_header_for_overlong_url(
 @pytest.mark.asyncio
 async def test_permanent_redirect_header_at_length_bound(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A resolved URL exactly at the bound is still emitted."""
     terminal = _overlong_terminal(MAX_PERMANENT_REDIRECT_URL_LENGTH)
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -775,7 +776,7 @@ async def test_permanent_redirect_header_at_length_bound(
 @pytest.mark.asyncio
 async def test_permanent_redirect_header_documented_on_both_responses(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The 200 and 304 responses document the header the endpoint emits.
 
@@ -789,10 +790,10 @@ async def test_permanent_redirect_header_documented_on_both_responses(
     catch.
     """
     terminal = "https://docs.example.com/en/21/objects.inv"
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(301, headers={"Location": terminal})
     )
-    respx_mock.get(terminal).mock(
+    httpx2_mock.get(terminal).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -874,10 +875,10 @@ async def test_openapi_documents_header_last_successful_fetch_semantics(
 @pytest.mark.asyncio
 async def test_if_none_match_stale_after_change_returns_200(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """After the cached bytes change, the old validator returns 200."""
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -941,7 +942,7 @@ async def _restamp_date_fetched(date_fetched: datetime | None) -> None:
 @pytest.mark.asyncio
 async def test_date_fetched_header_on_200(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 200 dates the served copy's last origin fetch, in RFC 3339 UTC.
 
@@ -950,7 +951,7 @@ async def test_date_fetched_header_on_200(
     microseconds are dropped and the zone is spelled ``Z`` rather than the
     ``+00:00`` a bare ``datetime.isoformat()`` would emit.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -977,7 +978,7 @@ async def test_date_fetched_header_on_200(
 @pytest.mark.asyncio
 async def test_date_fetched_header_on_304(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 304 carries the same anchor, from the cached row alone.
 
@@ -985,7 +986,7 @@ async def test_date_fetched_header_on_304(
     this it would learn when the copy was last confirmed exactly once — on
     the ``200`` that first gave it those bytes — and never again.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1013,7 +1014,7 @@ async def test_date_fetched_header_on_304(
 @pytest.mark.asyncio
 async def test_no_date_fetched_header_without_fetch(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A row with no recorded fetch reports no anchor at all.
 
@@ -1022,7 +1023,7 @@ async def test_no_date_fetched_header_without_fetch(
     to make: a missing observation is reported as missing rather than as a
     placeholder a client cannot tell from a real reading.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1046,7 +1047,7 @@ async def test_no_date_fetched_header_without_fetch(
 @pytest.mark.asyncio
 async def test_date_fetched_header_agrees_with_age(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """``Age`` counts the seconds since the header's absolute anchor.
 
@@ -1060,7 +1061,7 @@ async def test_date_fetched_header_agrees_with_age(
     column — ``date_requested``, say, which the serve itself just bumped —
     lands an hour outside that window.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1091,7 +1092,7 @@ async def test_date_fetched_header_agrees_with_age(
 @pytest.mark.asyncio
 async def test_date_fetched_header_documented_on_both_responses(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The 200 and 304 responses document the date-fetched header.
 
@@ -1102,7 +1103,7 @@ async def test_date_fetched_header_documented_on_both_responses(
     Documenteer reads the published document, so the contract drifting away
     from the emitted header is the failure this test exists to catch.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1159,10 +1160,10 @@ async def test_openapi_documents_date_fetched_header_semantics(
 @pytest.mark.asyncio
 async def test_cache_status_header_hit(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A copy fetched within the freshness TTL is reported as a hit."""
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1187,7 +1188,7 @@ async def test_cache_status_header_hit(
 @pytest.mark.asyncio
 async def test_cache_status_header_stale(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A copy past the freshness TTL is reported as a stale cache serve.
 
@@ -1196,7 +1197,7 @@ async def test_cache_status_header_stale(
     old, which is a fact the response's other headers report but do not
     interpret against the TTL.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1223,7 +1224,7 @@ async def test_cache_status_header_stale(
 @pytest.mark.asyncio
 async def test_cache_status_header_miss(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A cold miss, which fetches the origin to answer, is reported as one.
 
@@ -1231,7 +1232,7 @@ async def test_cache_status_header_miss(
     fetch it just made stamps a ``date_fetched`` of now, so ``Age`` and
     ``X-Ook-Inventory-Date-Fetched`` read exactly as they do on a hit.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1253,7 +1254,7 @@ async def test_cache_status_header_miss(
 @pytest.mark.asyncio
 async def test_cache_status_header_on_304_describes_the_serve(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A 304 reports how Ook obtained the copy it revalidated against.
 
@@ -1264,7 +1265,7 @@ async def test_cache_status_header_on_304_describes_the_serve(
     reports ``miss`` — the 304 says the client's copy is current, not that
     Ook's was.
     """
-    route = respx_mock.get(INVENTORY_URL).mock(
+    route = httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1286,7 +1287,7 @@ async def test_cache_status_header_on_304_describes_the_serve(
 @pytest.mark.asyncio
 async def test_cache_status_header_matches_the_logged_status(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The header and the serve's ``cache_status`` log field agree.
 
@@ -1299,7 +1300,7 @@ async def test_cache_status_header_matches_the_logged_status(
     A stale serve is the case that pins it, since that is the one the
     handler could most plausibly recompute and get wrong.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,
@@ -1328,7 +1329,7 @@ async def test_cache_status_header_matches_the_logged_status(
 @pytest.mark.asyncio
 async def test_cache_status_header_documented_on_both_responses(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The 200 and 304 responses document the cache-status header.
 
@@ -1338,7 +1339,7 @@ async def test_cache_status_header_documented_on_both_responses(
     response, since the published document is generated *from* the module's
     own spec object and comparing the two could not fail.
     """
-    respx_mock.get(INVENTORY_URL).mock(
+    httpx2_mock.get(INVENTORY_URL).mock(
         return_value=Response(
             200,
             content=INVENTORY_BODY,

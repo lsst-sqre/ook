@@ -20,7 +20,7 @@ import pytest_asyncio  # noqa: E402
 import structlog  # noqa: E402
 from asgi_lifespan import LifespanManager  # noqa: E402
 from faststream_fastapi import FastStreamAPI  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
+from httpx2 import ASGITransport, AsyncClient  # noqa: E402
 from safir.database import create_database_engine  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncEngine  # noqa: E402
 
@@ -50,6 +50,23 @@ verify_worker_isolation(
     linkcheck_kafka_topic=config.linkcheck_kafka_topic,
     kafka_consumer_group_id=config.kafka_consumer_group_id,
 )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Let every test leave mocked HTTP routes uncalled.
+
+    Unlike ``respx_mock``, pytest-httpx2's ``httpx2_mock`` fails a test
+    whose routes were not all called. Mocks shared between tests (the GitHub
+    OIDC JWKS endpoint, for one) register routes that a given test may never
+    reach, and many tests assert that a route was *not* requested, so this
+    marks every test to restore respx's default, as the Safir documentation
+    recommends. A test carrying its own ``httpx2`` mark is configured by
+    that mark alone.
+    """
+    for item in items:
+        item.add_marker(pytest.mark.httpx2(assert_all_called=False))
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -252,7 +269,7 @@ async def app(
 @pytest_asyncio.fixture
 @infrastructure_fixture
 async def client(app: FastStreamAPI) -> AsyncIterator[AsyncClient]:
-    """Return an ``httpx.AsyncClient`` configured to talk to the test app."""
+    """Return an ``httpx2.AsyncClient`` configured to talk to the test app."""
     async with AsyncClient(
         base_url="https://example.com/", transport=ASGITransport(app=app)
     ) as client:

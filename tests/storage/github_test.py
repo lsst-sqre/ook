@@ -7,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 
 import httpx
+import httpx2
 import pytest
 import respx
 import structlog
@@ -17,14 +18,14 @@ from ook.storage.github import GitHubRepoStore
 
 
 @pytest.mark.asyncio
-@pytest.mark.respx(base_url="https://api.github.com")
+@pytest.mark.httpx2(base_url="https://api.github.com")
 async def test_recursive_git_tree(
-    respx_mock: respx.MockRouter, http_client: httpx.AsyncClient
+    httpx2_mock: respx.MockRouter, http_client: httpx2.AsyncClient
 ) -> None:
     data_root = (
         Path(__file__).parent.parent / "data" / "github" / "sdm_schemas"
     )
-    respx_mock.get(
+    httpx2_mock.get(
         "/repos/lsst/sdm_schemas/git/trees/w.2025.10?recursive=1"
     ).mock(
         return_value=httpx.Response(
@@ -32,7 +33,7 @@ async def test_recursive_git_tree(
             json=json.loads((data_root / "tree.json").read_text()),
         )
     )
-    respx_mock.get("/repos/lsst/sdm_schemas").mock(
+    httpx2_mock.get("/repos/lsst/sdm_schemas").mock(
         return_value=httpx.Response(
             200,
             json=json.loads((data_root / "repo.json").read_text()),
@@ -57,14 +58,14 @@ async def test_recursive_git_tree(
 
 
 @pytest.mark.asyncio
-@pytest.mark.respx(base_url="https://api.github.com")
+@pytest.mark.httpx2(base_url="https://api.github.com")
 async def test_get_latest_release(
-    respx_mock: respx.MockRouter, http_client: httpx.AsyncClient
+    httpx2_mock: respx.MockRouter, http_client: httpx2.AsyncClient
 ) -> None:
     data_root = (
         Path(__file__).parent.parent / "data" / "github" / "sdm_schemas"
     )
-    respx_mock.get("/repos/lsst/sdm_schemas/releases/latest").mock(
+    httpx2_mock.get("/repos/lsst/sdm_schemas/releases/latest").mock(
         return_value=httpx.Response(
             200,
             json=json.loads((data_root / "release.json").read_text()),
@@ -84,12 +85,12 @@ async def test_get_latest_release(
 
 
 @pytest.mark.asyncio
-@pytest.mark.respx(base_url="https://api.github.com")
+@pytest.mark.httpx2(base_url="https://api.github.com")
 async def test_get_file_contents(
-    respx_mock: respx.MockRouter, http_client: httpx.AsyncClient
+    httpx2_mock: respx.MockRouter, http_client: httpx2.AsyncClient
 ) -> None:
     data_root = Path(__file__).parent.parent / "data" / "github" / "lsst-texmf"
-    respx_mock.get(
+    httpx2_mock.get(
         "/repos/lsst/lsst-texmf/contents/etc/authordb.yaml?ref=main"
     ).mock(
         return_value=httpx.Response(

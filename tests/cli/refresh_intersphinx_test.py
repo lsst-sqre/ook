@@ -25,7 +25,7 @@ def test_cli_command_registered() -> None:
 @pytest.mark.asyncio
 async def test_run_refresh_intersphinx(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """The scheduled refresh revalidates a stale, still-active inventory and
     commits the result.
@@ -47,7 +47,7 @@ async def test_run_refresh_intersphinx(
                 date_refresh_failed=None,
             )
         )
-    route = respx_mock.get(INVENTORY_URL).mock(return_value=Response(304))
+    route = httpx2_mock.get(INVENTORY_URL).mock(return_value=Response(304))
 
     summary = await run_refresh_intersphinx(factory)
 

@@ -7,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 
 import httpx
+import httpx2
 import pytest
 import respx
 import structlog
@@ -70,12 +71,12 @@ def test_authordb_models(
 
 
 @pytest.mark.asyncio
-@pytest.mark.respx(base_url="https://api.github.com")
+@pytest.mark.httpx2(base_url="https://api.github.com")
 async def test_repo_store(
-    respx_mock: respx.MockRouter, http_client: httpx.AsyncClient
+    httpx2_mock: respx.MockRouter, http_client: httpx2.AsyncClient
 ) -> None:
     data_root = Path(__file__).parent.parent / "data" / "github" / "lsst-texmf"
-    respx_mock.get(
+    httpx2_mock.get(
         "/repos/lsst/lsst-texmf/contents/etc/authordb.yaml?ref=main"
     ).mock(
         return_value=httpx.Response(

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import lxml.html
 from faststream.kafka.publisher import DefaultPublisher
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from safir.datetime import parse_isodatetime
 from structlog.stdlib import BoundLogger
 

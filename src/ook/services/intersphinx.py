@@ -12,8 +12,8 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from typing import NoReturn
 
-import httpx
-from httpx import AsyncClient
+import httpx2
+from httpx2 import AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.stdlib import BoundLogger
@@ -237,7 +237,7 @@ are discarded and never counted against it.
 """
 
 
-class _UpstreamFetchError(httpx.HTTPError):
+class _UpstreamFetchError(httpx2.HTTPError):
     """An origin inventory fetch failed a check this service makes itself.
 
     Every way a fetch can fail on Ook's own terms is this one class: an
@@ -252,7 +252,7 @@ class _UpstreamFetchError(httpx.HTTPError):
     remembered, and forgetting it silently degraded that failure's stored
     detail to `_GENERIC_UPSTREAM_ERROR`.
 
-    An ``httpx.HTTPError`` so these ride the plumbing the transport's own
+    An ``httpx2.HTTPError`` so these ride the plumbing the transport's own
     failures already ride. Both fetch paths catch that base, so a new
     failure mode needs no catch clause of its own: on the request path it
     is negatively cached and served as a 502, and on the refresh path it is
@@ -260,7 +260,7 @@ class _UpstreamFetchError(httpx.HTTPError):
     than replacing it with the failure.
 
     Distinct from `InvalidInventoryUrlError`, which reports something about
-    the URL the *client* chose and can fix: a URL httpx cannot build a
+    the URL the *client* chose and can fix: a URL httpx2 cannot build a
     request from, or one that is not ``https`` or points at a non-public
     address. Everything here is upstream's misbehavior or the absence of an
     answer, neither of which a doc author can act on by editing an
@@ -357,7 +357,7 @@ concurrent cold miss had just stored.
 class _InventoryFetch:
     """The terminal response of an origin inventory fetch."""
 
-    response: httpx.Response
+    response: httpx2.Response
     """The terminal response, after any redirect hops were followed."""
 
     content: bytes | None
@@ -691,7 +691,7 @@ class IntersphinxCacheService:
         """
         try:
             outcome = await self._refresh_one(inventory)
-        except (httpx.HTTPError, InvalidInventoryUrlError) as exc:
+        except (httpx2.HTTPError, InvalidInventoryUrlError) as exc:
             # No rollback needed: every failure caught here is raised before
             # `_refresh_one` writes anything, so the session is idle.
             return await self._serve_unrevalidated(inventory, exc)
@@ -706,7 +706,7 @@ class IntersphinxCacheService:
     async def _serve_unrevalidated(
         self,
         inventory: IntersphinxInventory,
-        error: httpx.HTTPError | InvalidInventoryUrlError,
+        error: httpx2.HTTPError | InvalidInventoryUrlError,
     ) -> ServedInventory:
         """Serve a stored copy whose inline revalidation failed.
 
@@ -861,7 +861,7 @@ class IntersphinxCacheService:
         for inventory in due:
             try:
                 outcome = await self._refresh_one(inventory)
-            except (httpx.HTTPError, InvalidInventoryUrlError) as exc:
+            except (httpx2.HTTPError, InvalidInventoryUrlError) as exc:
                 # No rollback: every failure this catches is raised before
                 # `_refresh_one` writes anything, so the session is idle
                 # here. A store write that fails raises `SQLAlchemyError`
@@ -970,7 +970,7 @@ class IntersphinxCacheService:
         return _BackoffWrite.recorded if recorded else _BackoffWrite.dropped
 
     def _describe_refresh_error(
-        self, error: httpx.HTTPError | InvalidInventoryUrlError, *, url: str
+        self, error: httpx2.HTTPError | InvalidInventoryUrlError, *, url: str
     ) -> str:
         """Describe a refresh failure for storage in ``last_fetch_error``.
 
@@ -996,7 +996,7 @@ class IntersphinxCacheService:
         str
             The detail to store on the row and serve to clients.
         """
-        if isinstance(error, httpx.HTTPError):
+        if isinstance(error, httpx2.HTTPError):
             return _describe_upstream_error(error)
         self._logger.warning(
             "Rejected a stored intersphinx inventory URL by SSRF guard",
@@ -1261,7 +1261,7 @@ class IntersphinxCacheService:
                     url, address=address, deadline=deadline
                 )
                 fetch.response.raise_for_status()
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             await self._store_failure(url, error=exc)
         response = fetch.response
         self._logger.info(
@@ -1303,7 +1303,7 @@ class IntersphinxCacheService:
     ) -> _InventoryFetch:
         """Fetch an origin inventory, following redirects under the guard.
 
-        Redirects are followed by hand rather than by httpx, one hop at a
+        Redirects are followed by hand rather than by httpx2, one hop at a
         time, so the SSRF guard runs against every hop target before it is
         fetched and cannot be bypassed by an upstream ``Location``. A
         relative ``Location`` is resolved against the hop that sent it, not
@@ -1368,7 +1368,7 @@ class IntersphinxCacheService:
         The chain runs inside the caller's `_fetch_budget`, which cancels it
         outright at the deadline; that cancellation, not any check here, is
         what bounds the fetch. ``deadline`` is the same budget's monotonic
-        expiry, and its one use is to size each hop's per-call httpx
+        expiry, and its one use is to size each hop's per-call httpx2
         timeout — which is also what stops a hop the budget can no longer
         pay for from being started, and the reason a slow chain usually
         reports a spent budget rather than being cut mid-syscall.
@@ -1402,12 +1402,12 @@ class IntersphinxCacheService:
             size cap by its ``Content-Length`` or by its streamed size;
             when the chain outlasts the whole-fetch time budget; when a
             hop's ``Location`` cannot be resolved to a URL, whether by this
-            service's own join or by the one httpx runs inside the request;
+            service's own join or by the one httpx2 runs inside the request;
             when the terminal answers ``304`` to a request that carried no
             validator; when the chain exceeds `MAX_REDIRECTS` hops; and
             when a redirect hop's target fails the SSRF guard, including
             when its host cannot be resolved.
-        httpx.HTTPError
+        httpx2.HTTPError
             Propagated from the transport on a timeout or connection error.
         """
         current_url = url
@@ -1422,7 +1422,7 @@ class IntersphinxCacheService:
         # rather than resolving it a second time. Local to this fetch: a
         # host is skipped only within the chain that just validated it.
         validated_hosts = (
-            {host: address} if (host := httpx.URL(url).host) else {}
+            {host: address} if (host := httpx2.URL(url).host) else {}
         )
         while True:
             # A validator is an assertion about one resource, so it is sent
@@ -1482,8 +1482,8 @@ class IntersphinxCacheService:
                     hops.append(response.status_code)
                     next_url = _join_redirect_url(current_url, location)
                     await self._drain_hop_body(response)
-            except httpx.InvalidURL as exc:
-                # httpx joins a 3xx ``Location`` itself even under
+            except httpx2.InvalidURL as exc:
+                # httpx2 joins a 3xx ``Location`` itself even under
                 # ``follow_redirects=False``, so a target that only
                 # overflows the URL length limit once joined raises from
                 # inside the request rather than from `_join_redirect_url`,
@@ -1492,7 +1492,7 @@ class IntersphinxCacheService:
                 # boundary, so both paths classify it without a catch of
                 # their own and without widening the stored-failure helpers
                 # past the taxonomy they describe.
-                # ``httpx.InvalidURL`` is not an ``httpx.HTTPError``, so
+                # ``httpx2.InvalidURL`` is not an ``httpx2.HTTPError``, so
                 # left alone it escapes the cold-miss handler as an
                 # unhandled 500 that caches nothing, and aborts the whole
                 # refresh batch on one hostile origin.
@@ -1526,7 +1526,7 @@ class IntersphinxCacheService:
         address: str,
         headers: Mapping[str, str],
         timeout: float,
-    ) -> AsyncIterator[httpx.Response]:
+    ) -> AsyncIterator[httpx2.Response]:
         """Stream one hop's ``GET`` with its socket pinned to the address the
         guard validated for that hop's host.
 
@@ -1550,14 +1550,14 @@ class IntersphinxCacheService:
         headers
             The request headers.
         timeout
-            The per-call httpx timeout.
+            The per-call httpx2 timeout.
 
         Yields
         ------
-        httpx.Response
+        httpx2.Response
             The hop's streamed response, redirects not followed.
         """
-        with pinned_to(httpx.URL(url).host, address):
+        with pinned_to(httpx2.URL(url).host, address):
             async with self._http_client.stream(
                 "GET",
                 url,
@@ -1567,7 +1567,7 @@ class IntersphinxCacheService:
             ) as response:
                 yield response
 
-    async def _drain_hop_body(self, response: httpx.Response) -> None:
+    async def _drain_hop_body(self, response: httpx2.Response) -> None:
         """Read and discard a redirect hop's body so its connection is reused.
 
         Exiting a streamed response with its body unread leaves the HTTP/1.1
@@ -1601,11 +1601,11 @@ class IntersphinxCacheService:
         """Run one inventory fetch under a single cancelling time budget.
 
         Yields the budget's monotonic expiry, which the body passes down to
-        size each per-call httpx timeout. The budget itself is enforced by
+        size each per-call httpx2 timeout. The budget itself is enforced by
         `asyncio.timeout`, which cancels the whole body at the deadline —
         the only enforcement that actually holds. Checking the clock between
         operations cannot bound one that never returns, and the per-call
-        httpx timeouts cannot either: httpcore re-arms the read timeout on
+        httpx2 timeouts cannot either: httpcore2 re-arms the read timeout on
         every socket read, so an origin trickling response-header bytes
         keeps a single hop alive indefinitely, and connect, write, and read
         each get the full remaining budget in turn. On the cold-miss path
@@ -1646,7 +1646,7 @@ class IntersphinxCacheService:
     def _remaining_budget(self, deadline: float) -> float:
         """Return the seconds left in the whole-fetch budget.
 
-        Sizes the per-hop httpx timeout, which is this value's only use:
+        Sizes the per-hop httpx2 timeout, which is this value's only use:
         the budget is enforced by `_fetch_budget`'s cancellation, so a check
         of the clock is worth making only where its answer is needed as a
         number.
@@ -1670,7 +1670,7 @@ class IntersphinxCacheService:
             f"{self._request_timeout:g} s"
         )
 
-    def _check_content_length(self, response: httpx.Response) -> None:
+    def _check_content_length(self, response: httpx2.Response) -> None:
         """Abort before reading the body if ``Content-Length`` is over cap."""
         raw_length = response.headers.get("Content-Length")
         if raw_length is None:
@@ -1682,7 +1682,7 @@ class IntersphinxCacheService:
         if declared > self._max_content_size:
             raise self._too_large_error()
 
-    async def _read_capped_body(self, response: httpx.Response) -> bytes:
+    async def _read_capped_body(self, response: httpx2.Response) -> bytes:
         """Stream the body, abandoning it as soon as it passes the size cap.
 
         Streamed rather than buffered so an oversized inventory is dropped
@@ -1711,7 +1711,7 @@ class IntersphinxCacheService:
         )
 
     async def _store_failure(
-        self, url: str, *, error: httpx.HTTPError
+        self, url: str, *, error: httpx2.HTTPError
     ) -> NoReturn:
         """Negatively cache a cold-miss upstream failure and raise.
 
@@ -1751,24 +1751,24 @@ class IntersphinxCacheService:
         )
         raise UpstreamInventoryError(detail)
 
-    def _parse_url(self, url: str) -> httpx.URL:
-        """Parse a URL for the guard, rejecting one httpx cannot request.
+    def _parse_url(self, url: str) -> httpx2.URL:
+        """Parse a URL for the guard, rejecting one httpx2 cannot request.
 
-        Parsed with ``httpx.URL`` and with nothing else, because httpx is
+        Parsed with ``httpx2.URL`` and with nothing else, because httpx2 is
         what the fetch actually connects with: a second parser's reading is
-        not the one the socket obeys, so validating a host httpx would
+        not the one the socket obeys, so validating a host httpx2 would
         never have asked for is a gap no amount of agreement closes. It is
         also the stricter of the two readings on the shapes that matter —
         it refuses a bogus port (``https://example.com:notaport/objects.inv``,
         which ``urlsplit`` waves through) and an unterminated IPv6 literal
         alike — and refusing them here, before anything is resolved, is
         what makes them the 400 the error taxonomy assigns a bad requested
-        URL rather than an ``httpx.InvalidURL`` escaping every fetch path's
+        URL rather than an ``httpx2.InvalidURL`` escaping every fetch path's
         handler as an unhandled 500 that caches nothing.
 
-        The line this draws is "a URL httpx cannot build a request from".
+        The line this draws is "a URL httpx2 cannot build a request from".
         A netloc ``urlsplit`` alone refuses — a stray bracket, say — is
-        percent-encoded by httpx into a host that simply does not exist, so
+        percent-encoded by httpx2 into a host that simply does not exist, so
         it is refused a step later by resolution, as the negatively cached
         upstream failure every unresolvable host is. That is one fewer
         parser and one fewer taxonomy for a shape no inventory URL has.
@@ -1778,17 +1778,17 @@ class IntersphinxCacheService:
 
         Returns
         -------
-        httpx.URL
+        httpx2.URL
             The parse the guard's own checks and the fetch both read.
 
         Raises
         ------
         InvalidInventoryUrlError
-            Raised when httpx refuses the URL.
+            Raised when httpx2 refuses the URL.
         """
         try:
-            return httpx.URL(url)
-        except httpx.InvalidURL as exc:
+            return httpx2.URL(url)
+        except httpx2.InvalidURL as exc:
             self._reject_url(url, f"URL could not be parsed: {exc}")
 
     async def _guard_url(
@@ -1981,7 +1981,7 @@ class IntersphinxCacheService:
         raise _UpstreamFetchError(_UNRESOLVABLE_HOST_DETAIL)
 
 
-def _first_location(headers: httpx.Headers) -> str | None:
+def _first_location(headers: httpx2.Headers) -> str | None:
     """Return the first ``Location`` header value, or None if there is none.
 
     ``headers.get("Location")`` concatenates repeated headers with ``", "``,
@@ -1997,8 +1997,8 @@ def _first_location(headers: httpx.Headers) -> str | None:
     The link checker's hop loop mirrors this rather than sharing it through
     `ook.domain.redirects`, for the same reason `_join_redirect_url` is
     mirrored: that module holds redirect *policy* and would have to take an
-    httpx dependency into the domain layer to hold a helper over
-    ``httpx.Headers``.
+    httpx2 dependency into the domain layer to hold a helper over
+    ``httpx2.Headers``.
     """
     values = headers.get_list("Location")
     return values[0] if values else None
@@ -2016,14 +2016,14 @@ def _join_redirect_url(current_url: str, location: str) -> str:
     one place a hop target is minted, keeps a doc author from being told to
     paste ``objects.inv#moved`` into ``intersphinx_mapping``.
 
-    httpx builds a redirect request for every 3xx carrying a ``Location``,
+    httpx2 builds a redirect request for every 3xx carrying a ``Location``,
     even with ``follow_redirects=False``, and reports a ``Location`` it
-    cannot parse as an ``httpx.RemoteProtocolError`` before the response is
-    ever returned — so in practice this join only sees targets httpx has
+    cannot parse as an ``httpx2.RemoteProtocolError`` before the response is
+    ever returned — so in practice this join only sees targets httpx2 has
     already accepted. This conversion is the backstop for the residue (a
     relative target that overflows the URL length limit only once joined)
-    and for that httpx behavior changing: ``httpx.InvalidURL`` is not an
-    ``httpx.HTTPError``, so an unconverted join failure would escape both
+    and for that httpx2 behavior changing: ``httpx2.InvalidURL`` is not an
+    ``httpx2.HTTPError``, so an unconverted join failure would escape both
     fetch paths' handlers instead of being negatively cached as an upstream
     failure.
 
@@ -2034,9 +2034,9 @@ def _join_redirect_url(current_url: str, location: str) -> str:
     """
     try:
         return str(
-            httpx.URL(current_url).join(location).copy_with(fragment=None)
+            httpx2.URL(current_url).join(location).copy_with(fragment=None)
         )
-    except (httpx.InvalidURL, UnicodeError) as exc:
+    except (httpx2.InvalidURL, UnicodeError) as exc:
         raise _UpstreamFetchError(_malformed_redirect_detail(exc)) from exc
 
 
@@ -2044,7 +2044,7 @@ def _malformed_redirect_detail(error: Exception) -> str:
     """Format the client-facing detail for an unusable redirect target.
 
     Shared by `_join_redirect_url` and by `_fetch_inventory`'s conversion of
-    the same failure raised from inside httpx, so which of the two joins
+    the same failure raised from inside httpx2, so which of the two joins
     tripped is not something a client (or a negative-cache row) can tell
     apart.
     """
@@ -2063,7 +2063,7 @@ def _format_size_cap(max_content_size: int) -> str:
     return f"{max_content_size} bytes"
 
 
-def _describe_upstream_error(error: httpx.HTTPError) -> str:
+def _describe_upstream_error(error: httpx2.HTTPError) -> str:
     """Summarize an upstream fetch failure for the client and the cache.
 
     The message is safe to return to the client and to store as the
@@ -2073,11 +2073,11 @@ def _describe_upstream_error(error: httpx.HTTPError) -> str:
     """
     if isinstance(error, _UpstreamFetchError):
         return str(error)
-    if isinstance(error, httpx.HTTPStatusError):
+    if isinstance(error, httpx2.HTTPStatusError):
         return (
             "Upstream returned HTTP "
             f"{error.response.status_code} for the inventory"
         )
-    if isinstance(error, httpx.TimeoutException):
+    if isinstance(error, httpx2.TimeoutException):
         return "Upstream request for the inventory timed out"
     return _GENERIC_UPSTREAM_ERROR

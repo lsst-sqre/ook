@@ -7,7 +7,7 @@ from typing import Self
 
 import yaml
 from felis.datamodel import Column, Schema, Table
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from mdit_py_plugins.front_matter import front_matter_plugin

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 import respx
 from safir.datetime import isodatetime
@@ -20,13 +20,13 @@ from ook.factory import Factory
 @pytest.mark.asyncio
 async def test_technote_classification(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Test classifying a technote (LTD_TECHNOTE)."""
     data_root = Path(__file__).parent.parent / "data" / "content" / "sqr-075"
     html = (data_root / "html" / "index.html").read_text()
 
-    respx_mock.get("https://sqr-075.lsst.io/").respond(
+    httpx2_mock.get("https://sqr-075.lsst.io/").respond(
         status_code=200, html=html
     )
     classifier = factory.create_classification_service()
@@ -42,11 +42,11 @@ KEEPER = "https://keeper.lsst.codes"
 
 
 def _mock_ltd_project(
-    respx_mock: respx.Router, slug: str, *, site_status: int, html: str = ""
+    httpx2_mock: respx.Router, slug: str, *, site_status: int, html: str = ""
 ) -> None:
     """Mock the LTD API resources and published site for a project."""
     published_url = f"https://{slug}.lsst.io"
-    respx_mock.get(f"{KEEPER}/products/{slug}").respond(
+    httpx2_mock.get(f"{KEEPER}/products/{slug}").respond(
         json={
             "slug": slug,
             "published_url": published_url,
@@ -54,10 +54,10 @@ def _mock_ltd_project(
             "doc_repo": f"https://github.com/lsst-sqre/{slug}",
         }
     )
-    respx_mock.get(f"{KEEPER}/products/{slug}/editions/").respond(
+    httpx2_mock.get(f"{KEEPER}/products/{slug}/editions/").respond(
         json={"editions": [f"{KEEPER}/editions/{slug}-main"]}
     )
-    respx_mock.get(f"{KEEPER}/editions/{slug}-main").respond(
+    httpx2_mock.get(f"{KEEPER}/editions/{slug}-main").respond(
         json={
             "slug": "main",
             "published_url": published_url,
@@ -66,13 +66,13 @@ def _mock_ltd_project(
             "date_rebuilt": isodatetime(datetime.now(tz=UTC)),
         }
     )
-    respx_mock.get(published_url).respond(status_code=site_status, html=html)
+    httpx2_mock.get(published_url).respond(status_code=site_status, html=html)
 
 
 @pytest.mark.asyncio
 async def test_updated_projects_skips_not_found(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """A project whose site or API resource 404s is skipped with a warning
     rather than failing the whole ``ingest-updated`` run.
@@ -80,7 +80,7 @@ async def test_updated_projects_skips_not_found(
     data_root = Path(__file__).parent.parent / "data" / "content" / "sqr-075"
     html = (data_root / "html" / "index.html").read_text()
 
-    respx_mock.get(f"{KEEPER}/products/").respond(
+    httpx2_mock.get(f"{KEEPER}/products/").respond(
         json={
             "products": [
                 f"{KEEPER}/products/testn-166",
@@ -90,10 +90,10 @@ async def test_updated_projects_skips_not_found(
         }
     )
     # Registered in LTD, but the published site is a 404.
-    _mock_ltd_project(respx_mock, "testn-166", site_status=404)
+    _mock_ltd_project(httpx2_mock, "testn-166", site_status=404)
     # Listed by LTD, but the project resource itself is a 404.
-    respx_mock.get(f"{KEEPER}/products/testn-167").respond(status_code=404)
-    _mock_ltd_project(respx_mock, "sqr-075", site_status=200, html=html)
+    httpx2_mock.get(f"{KEEPER}/products/testn-167").respond(status_code=404)
+    _mock_ltd_project(httpx2_mock, "sqr-075", site_status=200, html=html)
 
     classifier = factory.create_classification_service()
     publisher = AsyncMock()
@@ -125,13 +125,13 @@ async def test_updated_projects_skips_not_found(
 @pytest.mark.asyncio
 async def test_queue_ingest_not_found_raises(
     factory: Factory,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Queueing a single project surfaces a 404 as a typed error; other
     error statuses still raise.
     """
-    _mock_ltd_project(respx_mock, "testn-166", site_status=404)
-    _mock_ltd_project(respx_mock, "testn-168", site_status=500)
+    _mock_ltd_project(httpx2_mock, "testn-166", site_status=404)
+    _mock_ltd_project(httpx2_mock, "testn-168", site_status=500)
 
     classifier = factory.create_classification_service()
     classifier._kafka_ingest_publisher = AsyncMock()
@@ -143,7 +143,7 @@ async def test_queue_ingest_not_found_raises(
     assert not await classifier.queue_ingest_for_ltd_product_slug_if_found(
         product_slug="testn-166", edition_slug="main"
     )
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(httpx2.HTTPStatusError):
         await classifier.queue_ingest_for_ltd_product_slug_if_found(
             product_slug="testn-168", edition_slug="main"
         )

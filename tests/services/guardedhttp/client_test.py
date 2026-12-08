@@ -7,8 +7,8 @@ import socket
 from collections.abc import Sequence
 from typing import Any
 
-import httpcore
-import httpx
+import httpcore2
+import httpx2
 import pytest
 import respx
 from structlog.testing import capture_logs
@@ -140,7 +140,7 @@ async def test_unpinned_private_host_refused(address: str) -> None:
     async with create_guarded_client(
         network_backend=backend, resolve_host=fixed_resolver(address)
     ) as client:
-        with pytest.raises(httpx.ConnectError) as excinfo:
+        with pytest.raises(httpx2.ConnectError) as excinfo:
             await client.get("https://internal.example.com/")
 
     assert backend.connections == []
@@ -161,7 +161,7 @@ async def test_unpinned_private_ip_literal_refused() -> None:
     async with create_guarded_client(
         network_backend=backend, resolve_host=refuse_resolution
     ) as client:
-        with pytest.raises(httpx.ConnectError):
+        with pytest.raises(httpx2.ConnectError):
             await client.get("http://169.254.169.254/latest/meta-data/")
 
     assert backend.connections == []
@@ -180,7 +180,7 @@ async def test_unpinned_unresolvable_host_refused() -> None:
     async with create_guarded_client(
         network_backend=backend, resolve_host=resolve_host
     ) as client:
-        with pytest.raises(httpx.ConnectError) as excinfo:
+        with pytest.raises(httpx2.ConnectError) as excinfo:
             await client.get("https://no-such-host.example.com/")
 
     assert backend.connections == []
@@ -201,9 +201,9 @@ async def test_unpinned_lookup_held_to_connect_timeout() -> None:
     async with create_guarded_client(
         network_backend=backend,
         resolve_host=resolve_host,
-        timeout=httpx.Timeout(5.0, connect=0.05),
+        timeout=httpx2.Timeout(5.0, connect=0.05),
     ) as client:
-        with pytest.raises(httpx.ConnectTimeout):
+        with pytest.raises(httpx2.ConnectTimeout):
             await client.get(PYTHON_DOCS_URL)
 
     assert backend.connections == []
@@ -211,7 +211,7 @@ async def test_unpinned_lookup_held_to_connect_timeout() -> None:
 
 @pytest.mark.asyncio
 async def test_create_guarded_client_uses_guarded_transport() -> None:
-    """The factory returns an ``httpx.AsyncClient`` whose transport is a
+    """The factory returns an ``httpx2.AsyncClient`` whose transport is a
     `GuardedTransport` opening sockets through the pinning backend, with
     HTTP/2 off and a plain client's default pool limits.
     """
@@ -219,7 +219,7 @@ async def test_create_guarded_client_uses_guarded_transport() -> None:
         transport = client._transport
         assert isinstance(transport, GuardedTransport)
         pool = transport._pool
-        assert type(pool) is httpcore.AsyncConnectionPool
+        assert type(pool) is httpcore2.AsyncConnectionPool
         assert isinstance(pool._network_backend, PinningNetworkBackend)
         assert pool._http2 is False
         assert pool._max_connections == DEFAULT_LIMITS.max_connections
@@ -231,14 +231,14 @@ async def test_create_guarded_client_uses_guarded_transport() -> None:
 
 
 def test_guarded_transport_builds_all_parent_state() -> None:
-    """`GuardedTransport` skips ``httpx.AsyncHTTPTransport.__init__`` and
+    """`GuardedTransport` skips ``httpx2.AsyncHTTPTransport.__init__`` and
     builds the parent's only state, ``_pool``, itself.
 
-    If an httpx upgrade gives the parent transport any other instance
+    If an httpx2 upgrade gives the parent transport any other instance
     state, this fails at test time rather than the guarded client failing
     at request time; re-verify the constructor against the new release.
     """
-    parent_state = set(vars(httpx.AsyncHTTPTransport()))
+    parent_state = set(vars(httpx2.AsyncHTTPTransport()))
     assert parent_state == {"_pool"}
     assert set(vars(GuardedTransport())) == parent_state
 
@@ -246,7 +246,7 @@ def test_guarded_transport_builds_all_parent_state() -> None:
 @pytest.mark.asyncio
 async def test_create_guarded_client_honors_limits() -> None:
     """Explicit limits configure the guarded transport's pool."""
-    limits = httpx.Limits(
+    limits = httpx2.Limits(
         max_connections=7, max_keepalive_connections=3, keepalive_expiry=2.5
     )
     async with create_guarded_client(limits=limits) as client:
@@ -259,7 +259,7 @@ async def test_create_guarded_client_honors_limits() -> None:
 
 @pytest.mark.asyncio
 async def test_create_guarded_client_passes_client_options() -> None:
-    """``httpx.AsyncClient`` options applied at the client layer reach the
+    """``httpx2.AsyncClient`` options applied at the client layer reach the
     client.
     """
     async with create_guarded_client(
@@ -267,7 +267,7 @@ async def test_create_guarded_client_passes_client_options() -> None:
     ) as client:
         assert isinstance(client._transport, GuardedTransport)
         assert client.headers["User-Agent"] == "ook-test"
-        assert client.timeout == httpx.Timeout(3.0)
+        assert client.timeout == httpx2.Timeout(3.0)
         assert client.follow_redirects is True
 
 
@@ -293,7 +293,7 @@ def test_create_guarded_client_refuses_bypass_options(option: str) -> None:
 def test_create_guarded_client_refuses_transport_options(
     option: str, value: Any
 ) -> None:
-    """Options httpx only applies when it builds the transport itself are
+    """Options httpx2 only applies when it builds the transport itself are
     refused rather than silently ignored, since the guarded transport fixes
     its own TLS context and speaks HTTP/1.1 only.
     """
@@ -303,13 +303,13 @@ def test_create_guarded_client_refuses_transport_options(
 
 @pytest.mark.asyncio
 async def test_respx_intercepts_above_the_backend(
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
 ) -> None:
     """Respx patches the connection pool, above the network backend, so
     respx-based suites see guarded-client requests unchanged and no socket
     is opened.
     """
-    route = respx_mock.get(PYTHON_DOCS_URL).respond(200)
+    route = httpx2_mock.get(PYTHON_DOCS_URL).respond(200)
     backend = FakeNetworkBackend()
     async with create_guarded_client(network_backend=backend) as client:
         with pinned_to("docs.python.org", PYTHON_DOCS_IP):
