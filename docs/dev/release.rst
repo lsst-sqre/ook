@@ -8,7 +8,7 @@ This information is only useful for maintainers.
 Ook's releases are largely automated through GitHub Actions (see the `ci.yaml`_ workflow file for details).
 Ook Docker images are published on `GitHub Container Registry <https://github.com/orgs/lsst-sqre/packages?repo_name=ook>`__.
 
-.. _`ci.yaml`: https://github.com/lsst-sqre/squarebot/blob/main/.github/workflows/ci.yaml
+.. _`ci.yaml`: https://github.com/lsst-sqre/ook/blob/main/.github/workflows/ci.yaml
 
 .. _regular-release:
 
@@ -75,7 +75,11 @@ Start the description of the release by using the :guilabel:`Generate release no
 Then, above that, paste the contents of the :file:`CHANGELOG.md` entry for this release, without the initial heading specifying the version number and date.
 Adjust the heading depth of the subsections to use ``##`` instead of ``###`` to match the pull request summary.
 
-Once the release is created, `ci.yaml`_ GitHub Actions workflow uploads the new release to Docker Hub.
+Once the release is published, the `ci.yaml`_ GitHub Actions workflow builds the Docker image for the new version and pushes it to the GitHub Container Registry.
+The same workflow run builds the documentation and uploads it for the new version.
+
+Version tags and published releases are immutable: a tag can't be moved or deleted after it is pushed.
+If a release needs a fix, make a new release with a new version.
 
 .. _backport-release:
 
