@@ -8,6 +8,9 @@ name: GHCR Cleanup
     - cron: "0 4 * * 1"
   workflow_dispatch: {}
 
+# No default permissions. The cleanup job declares the one it needs.
+permissions: {}
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
