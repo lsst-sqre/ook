@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Minimal synthetic reproduction of technote 0.9.x markup in issue #453. -->
+<html>
+<head>
+  <title>Example technote</title>
+  <link rel="canonical" href="https://example.org/technote/">
+  <meta name="description" content="An example abstract.">
+  <meta name="citation_technical_report_number" content="SQR-999">
+  <meta name="citation_author" content="Example Author">
+  <meta property="og:article:modified_time" content="2026-12-15T00:00:00Z">
+  <meta property="og:article:published_time" content="2026-12-14T00:00:00Z">
+</head>
+<body>
+  <article class="e-content">
+    <section id="example-technote">
+      <h1>Example technote</h1>
+      <aside class="technote-status technote-status--draft">
+        <p class="technote-status__note" data-technote-status="draft">
+          This is a draft.
+        </p>
+      </aside>
+      <aside class="technote-inline-authors">
+        <p class="sr-only">By:</p>
+        <ul class="technote-inline-comma-list technote-sidebar-author-list">
+          <li class="technote-sidebar-author-list__author p-author">Example Author</li>
+        </ul>
+      </aside>
+      <p> </p>
+      <section class="technote-abstract p-summary" id="abstract">
+        <h2>Abstract</h2>
+        <p>An example abstract.</p>
+      </section>
+      <section id="body">
+        <h2>Body</h2>
+        <p>Body paragraph.</p>
+        <aside class="note">A real body aside.</aside>
+      </section>
+    </section>
+  </article>
+</body>
+</html>
