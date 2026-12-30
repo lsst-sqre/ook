@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import UTC, datetime
 
 import lxml.html
@@ -155,6 +156,16 @@ class LtdTechnote:
                 "Unable to find the article tag in the technote."
             ) from e
 
+        # Theme status and inline-author asides are page chrome, not
+        # document text. Work on a copy so other HTML metadata is untouched.
+        first_section = deepcopy(first_section)
+        for child in list(first_section):
+            if child.tag == "aside" and {
+                "technote-status",
+                "technote-inline-authors",
+            }.intersection(child.classes):
+                first_section.remove(child)
+
         return list(
             iter_sphinx_sections(
                 base_url=self.url,
@@ -177,7 +188,7 @@ class LtdTechnote:
         # immediately followed by the Abstract. Set the description to
         # that top-level section because this is what will be browsed by
         # default in Algolia.
-        if len(records[-1].content) == 0 and records[-1].h2 is None:
+        if not records[-1].content.strip() and records[-1].h2 is None:
             records[-1].content = self.description
 
         return records
