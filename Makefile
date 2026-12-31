@@ -20,8 +20,8 @@ PREK_EXCLUDE_TAGS = '*-{alpha,beta,rc}*' '*[0-9]{a,b,rc}[0-9]*' '*.dev[0-9]*'
 
 # Updates every package in uv.lock to its newest release, and every prek hook
 # to its newest tag that is at least seven days old. The wait for the hooks
-# is the same as the cooldown of the Dependabot "pre-commit" updates in
-# .github/dependabot.yml. The packages in uv.lock have no such wait.
+# is the same as the Dependabot cooldown in .github/dependabot.yml. The
+# packages in uv.lock have no such wait.
 #
 # "--freeze" keeps each prek hook pinned to a commit in
 # .pre-commit-config.yaml. Without it, "prek autoupdate" replaces the commits
