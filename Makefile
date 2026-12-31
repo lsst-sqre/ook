@@ -2,8 +2,8 @@
 help:
 	@echo "Make targets for Ook"
 	@echo "make init - Set up dev environment"
-	@echo "make update - Update pinned dependencies and run make init"
-	@echo "make update-deps - Update pinned dependencies"
+	@echo "make update - Update pinned dependencies and prek hooks, and run make init"
+	@echo "make update-deps - Update pinned dependencies and prek hooks"
 
 .PHONY: init
 init:

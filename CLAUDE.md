@@ -54,6 +54,11 @@ make update
 
 Run nox lint, type checking, and tests to ensure everything is still working, then commit the changes with a comment "Update dependencies".
 
+`make update` runs `make update-deps` and then `make init`. `make update-deps` upgrades `uv.lock` to the newest releases, moves the prek hooks, and sets `UV_VERSION` in the workflows and the uv image in the `Dockerfile` to the newest uv release.
+
+- **Hooks:** prek runs the hooks in `.pre-commit-config.yaml` (`uv run --only-group=lint prek run --all-files`, or the `lint` nox session). Each hook repository is pinned to a commit SHA with a `# frozen: <tag>` comment. Update the pins with `make update-deps` (`prek autoupdate --freeze --cooldown-days 7`, with the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` that skip pre-release tags); **never run a plain `prek autoupdate`**, which puts tags back and takes pre-releases. The pin covers the hook repository only: a hook still installs its tool from PyPI.
+- **Dependabot:** monthly grouped pull requests for the GitHub Actions, the Docker base image and `pre-commit` (the hook pins, where it updates the commit and the `# frozen:` comment together). Each of these updates waits seven days before it takes a release; security updates don't wait. Dependabot has no entry for the Python dependencies, which move with `make update-deps` and without the seven-day wait.
+
 ### Database Migrations
 
 ```bash

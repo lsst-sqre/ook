@@ -54,12 +54,76 @@ Pre-commit hooks
 ================
 
 The pre-commit hooks ensure that files are valid and properly formatted.
-The hooks are automatically installed by running the :command:`make init`.
+prek runs the hooks, and installs them into your clone when you run :command:`make init`.
 
 When these hooks fail, your Git commit will be aborted.
 To proceed, stage the new modifications and proceed with your Git commit.
 
 Refer to the :file:`.pre-commit-config.yaml` file for the list of hooks that are run.
+
+To run every hook on every file, as the ``lint`` job of the CI workflow does, run the ``lint`` nox session (see :ref:`dev-run-tests`) or run prek directly:
+
+.. code-block:: sh
+
+   uv run --only-group=lint prek run --all-files
+
+.. _dev-update-deps:
+
+Updating dependencies
+=====================
+
+Pinned dependencies live in :file:`uv.lock`, and the hooks are pinned in :file:`.pre-commit-config.yaml`.
+To upgrade the locked dependencies and the hooks, run:
+
+.. code-block:: sh
+
+   make update-deps
+
+To upgrade the dependencies and re-sync your local environment in one step, run ``make update`` (which runs ``make update-deps`` followed by ``make init``).
+
+``make update-deps`` moves every package in :file:`uv.lock` to its newest release, and every hook to its newest tag that is at least seven days old.
+Only the hooks wait seven days: the packages in :file:`uv.lock` have no such wait.
+The command also sets ``UV_VERSION`` in the GitHub Actions workflows and the uv image in the :file:`Dockerfile` to the newest uv release (:file:`scripts/update-uv-version.sh`).
+
+The Periodic CI workflow runs ``make update-deps`` before its tests each week, to test Ook with the updated dependencies and hooks.
+It doesn't commit the result.
+
+Hook pins
+---------
+
+Each hook repository in :file:`.pre-commit-config.yaml` is pinned to a commit, and a comment names the tag of that commit:
+
+.. code-block:: yaml
+
+   rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+
+``make update-deps`` runs ``prek autoupdate --freeze --cooldown-days 7``, which moves each hook to its newest tag that is at least seven days old and updates the commit and the comment together.
+Don't run ``prek autoupdate`` without ``--freeze``, because it replaces the commits with tags.
+The command also passes the tag patterns in the ``PREK_EXCLUDE_TAGS`` variable of the :file:`Makefile` as ``--exclude-tag`` options, so that a hook doesn't move to a pre-release tag such as ``v4.0.0-alpha.8`` or ``10.0.0b4``.
+Without those options, ``prek autoupdate`` takes a pre-release when it is the newest tag.
+The pin protects against a tag that is moved in the hook repository.
+A pinned hook still installs its tool from PyPI.
+
+Dependabot
+----------
+
+Dependabot opens a grouped pull request each month for each of:
+
+- the GitHub Actions;
+- the Docker base image;
+- the hooks in :file:`.pre-commit-config.yaml`, where it updates the commit and the comment of each pin together (the ``pre-commit`` updates).
+
+Each of these updates waits seven days before it takes a release.
+Dependabot security updates don't wait.
+
+Dependabot doesn't update these:
+
+- The Python dependencies in :file:`pyproject.toml` and :file:`uv.lock`.
+  They change with ``make update-deps``, or with a Dependabot security update.
+- ``UV_VERSION`` in the workflows and the uv image in the :file:`Dockerfile`.
+  A Dependabot pull request can move the ``uv-lock`` hook to a newer uv release than these.
+  ``make update-deps`` sets them to the newest uv release and moves the hook to the newest uv release that is at least seven days old, so they can also be newer than the hook.
+  Nothing compares these versions.
 
 .. _dev-run-tests:
 
