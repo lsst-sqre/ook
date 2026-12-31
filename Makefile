@@ -20,6 +20,10 @@ PREK_EXCLUDE_TAGS = '*-{alpha,beta,rc}*' '*[0-9]{a,b,rc}[0-9]*' '*.dev[0-9]*'
 
 # Packages that we publish ourselves. "make update-deps" takes a new release
 # of these right away, without the seven-day wait.
+#
+# To exempt another package for a short time, add a
+# "UV_COOLDOWN_EXEMPT += <name>" line below this list, together with a pin in
+# pyproject.toml. docs/dev/development.rst describes the steps.
 UV_COOLDOWN_EXEMPT = documenteer lsst-felis lsst-resources lsst-utils safir \
     safir-logging
 
